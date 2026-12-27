@@ -492,6 +492,11 @@ export function ProducerPullDialog({
             rows={2}
             onChange={(e) => setSampleIdsText(e.target.value)}
           />
+          {parseSampleIds(sampleIdsText).length > 0 && (
+            <span className="form-hint" data-testid="pull-sample-ids-hint">
+              直选有值时任务与时间窗不再生效（ALP §6.2：推理端只按标识选）
+            </span>
+          )}
         </div>
 
         {block && (

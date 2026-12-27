@@ -79,6 +79,8 @@ describe("ProducerPullDialog", () => {
     const user = userEvent.setup();
     setup();
     await user.type(screen.getByLabelText("数据集名"), "mfd");
+    // 直选为空 → 无「筛选不生效」提示
+    expect(screen.queryByTestId("pull-sample-ids-hint")).not.toBeInTheDocument();
     await user.type(screen.getByLabelText("任务 id 过滤"), "task-abc");
     await user.selectOptions(screen.getByLabelText("状态过滤"), "collected");
     await user.click(screen.getByTestId("pull-submit"));
@@ -220,6 +222,10 @@ describe("ProducerPullDialog", () => {
     setup();
     await user.type(screen.getByLabelText("数据集名"), "mfd");
     await user.type(screen.getByLabelText(/样本直选/), "s-1, s-2\ns-1 ");
+    // 直选有值 → 提示筛选字段不生效（ALP §6.2：推理端只按标识选）
+    expect(screen.getByTestId("pull-sample-ids-hint")).toHaveTextContent(
+      /任务与时间窗不再生效/,
+    );
     await user.click(screen.getByTestId("pull-submit"));
     await waitFor(() => expect(pull).toHaveBeenCalledTimes(1));
     expect(pull).toHaveBeenCalledWith({
