@@ -315,21 +315,42 @@ class TrainingManager:
         self.block_reason: str | None = None
         self.current_progress: dict[int, dict] = {}
         self._started = False
+        # 出队线程停机信号：lifespan 关闭即置位，`_queue_loop` 醒来退出并 join。
+        # 不置位时 daemon 线程 `while True` 跨会话存活——测试期会拿着下一测的 monkeypatch 根
+        # 继续出队（整池 rmtree 与原子写并发 → CI 间歇 FileNotFoundError，2026-12-28 实测）。
+        # 同一实例可再次 start()（既有测试契约：同一 app 可多次进出 lifespan）——start 清信号重起线程。
+        self._stop = threading.Event()
+        self._queue_thread: threading.Thread | None = None
+
+    @property
+    def stopped(self) -> bool:
+        """当前是否处于停机态（start 后为 False，stop 后为 True）。"""
+        return self._stop.is_set()
 
     # ------------------------------------------------------------ 生命周期
 
     def start(self) -> None:
-        if self._started:
-            return
+        if self._queue_thread is not None and self._queue_thread.is_alive():
+            return  # 已在跑：幂等
         self._started = True
+        self._stop.clear()
         self.s.runs_dir.mkdir(parents=True, exist_ok=True)
         threading.Thread(target=self.adopt, daemon=True, name="adopter").start()
         t = threading.Thread(target=self._queue_loop, daemon=True, name="queue-loop")
+        self._queue_thread = t
         t.start()
         # 自愈：重算全部 Task 聚合（聚合口径变更/历史遗留错态的兜底，不依赖新事件触发）
         with self.Session() as s:
             for task_id in [row.id for row in s.query(Task.id).all()]:
                 self._aggregate(s, task_id)
+
+    def stop(self, timeout: float = 5.0) -> None:
+        """停机：唤醒并 join 出队线程。幂等；不杀正在跑的训练子进程（重启后由 adopt 收养）。"""
+        self._stop.set()
+        t = self._queue_thread
+        if t is not None and t.is_alive() and t is not threading.current_thread():
+            t.join(timeout)
+        self._queue_thread = None
 
     def adopt(self) -> None:
         """平台重启后：running/stopping 且 pid 存活 → 重新挂 watchdog 继续监控
@@ -400,14 +421,17 @@ class TrainingManager:
     # ------------------------------------------------------------ 队列
 
     def _queue_loop(self) -> None:
-        while True:
+        # 先尝试出队再等待（与原时序一致：启动即立刻尝试一次）；Event.wait 兼做轮询 sleep，
+        # stop() 置位即刻醒来退出，不再 while True 跨会话存活
+        while not self._stop.is_set():
             try:
                 if self.current is None:
                     self._try_launch_next()
             except Exception as exc:  # 队列线程永不退出
                 publish_threadsafe({"type": "queue.updated", "running_uid": None,
                                     "queued_uids": [], "block_reason": f"队列异常：{exc}"})
-            time.sleep(self.s.poll_interval)
+            if self._stop.wait(self.s.poll_interval):
+                break
 
     def _try_launch_next(self) -> None:
         with self.Session() as s:

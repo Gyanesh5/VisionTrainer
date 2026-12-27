@@ -103,6 +103,7 @@ def create_app(cfg: dict | None = None, serve_frontend: bool = True) -> FastAPI:
                 yield
         finally:
             tuner.shutdown_all(manager)  # 关停循环线程：孤儿线程会跨会话决策/烧配额
+            manager.stop()  # join 出队线程：daemon 队列线程不得跨 lifespan 存活（见 TrainingManager.stop）
 
     app = FastAPI(title="VisionTrainer", version="0.1.0", lifespan=lifespan)
     app.include_router(api_router, prefix="/api")
