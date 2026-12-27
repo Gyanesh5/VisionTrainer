@@ -163,6 +163,22 @@ M8 同批契约变化：`GET /tasks/{id}/comparison` 与 `GET /compare` 增加 m
 
 M7 同批契约变化：`GET /runs/{uid}` 与任务详情 runs 增加 `pruned`（烂轮早停标记，状态仍为 cancelled/stopping 落定）；`GET /tasks/{id}/comparison` 增加 `gpu_curves`（各轮显存曲线，有采样才带）与 `param_importance`（同数据集+同预训练权重历史 Run 的 Spearman 统计，样本不足为 null）；`POST /tasks` 的 agent 配置增加 `prune` / `prune_delta`（任务级覆盖）；config 白名单新增 `[notifications].desktop` 与 `[agent].prune_enabled / prune_delta`；DB schema v3（gpu_samples 表 + runs.pruned 列）。
 
+### 项目与视觉任务（openspec redesign-vision-training-platform 1.2，2026-12-28）
+
+项目是本地组织入口：一个项目下挂多个视觉任务，每个视觉任务独立定义输出类型、输入尺寸下限与类别表，与训练请求（Task）和运行（Run）分开——本节端点不触碰训练队列与运行历史。视觉任务的定义只追加版本（乐观并发），修改分类定义不会改动检测定义或历史版本。资产、样本与数据集版本由后续变更交付，本节只有项目、视觉任务与定义版本三件。
+
+| 方法 | 路径 | 说明 |
+| :--- | :--- | :--- |
+| GET | `/api/v1/projects` | 项目列表（id 升序）：`[{id, name}]` |
+| POST | `/api/v1/projects` | 新建项目。body `{name}`（两端空白剥除，1–128 字符）；同名 409 `state_conflict`；返回 201 `{id, name}` |
+| PUT | `/api/v1/projects/{pid}` | 项目改名。body `{name}`；不存在 404 `not_found`；撞名 409 `state_conflict` |
+| GET | `/api/v1/projects/{pid}/vision-tasks` | 项目下的视觉任务列表（id 升序）：`[{id, name}]`；项目不存在 404 |
+| GET | `/api/v1/projects/{pid}/vision-tasks/{tid}` | 定义历史（版本升序）：`{id, name, history:[{name, output, min_width, min_height, classes, version}]}`；任务不属该项目与不存在同 404（跨项目不可探） |
+| POST | `/api/v1/projects/{pid}/vision-tasks` | 新建视觉任务（出生即 version 1）。body `{name, output: classify\|detect\|segment\|pose\|obb, min_width>0, min_height>0, classes:[≥1 个去重类别名]}`；同项目同名 409 `state_conflict`；类别重复 / 非正尺寸 / 未知 output / 空类别表 → 422（pydantic 网关层） |
+| PUT | `/api/v1/projects/{pid}/vision-tasks/{tid}` | 追加一个定义版本。body 同新建外加 `expected_version`（乐观并发）：与库中最新版本不一致 409 `state_conflict`（detail 带 `current_version`），不静默覆盖；成功返回 `{id, name}`，历史末尾多一条 `version = expected_version + 1` |
+
+错误信封直挂 body 顶层 `{"error":{code,message,detail}}`（与数据集域同形态）；语义码只用 `not_found` / `state_conflict`。
+
 ### 任务域（04/06/07 号票；v1.4 按 03/04/07 重写训练输入）
 
 | 方法 | 路径 | 说明 |

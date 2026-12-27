@@ -23,6 +23,16 @@ Trainer 子进程（训练 venv：ultralytics/torch）       matplotlib 渲染�
 
 ## 2. 功能规格
 
+### 2.0 项目与视觉任务 [openspec redesign-vision-training-platform 1.1/1.2；2026-12-28]
+
+- **项目（Project）**：本地组织容器，一个项目下挂多个视觉任务；不持有类别表，不直接进训练队列。名称全局唯一（两端空白剥除）。
+- **视觉任务（Vision task）**：项目内对一类视觉问题的定义——输出类型（classify / detect / segment / pose / obb）、输入尺寸下限（`min_width` / `min_height`，正整数）、类别表（≥1 个去重名称）。同项目同名拒绝；同项目下分类与检测任务各自持有独立类别表与输入约束，互不影响。
+- **定义版本（Definition version）**：定义只追加、从 version 1 递增；修订带 `expected_version` 做乐观并发，与库中最新版本不一致 409 而不覆盖；历史版本升序可查。
+- **与执行域的边界**：视觉任务只承载定义，与任务（Task，一次训练请求）/ 运行（Run，一次执行）是三个实体；本节端点不写 `tasks` / `runs` 表（契约测试锁定）。样本、资产引用与数据集版本由后续变更（version-sample-annotations / freeze-dataset-versions）交付。
+- **存储**：SQLite 三表 `vision_projects` / `vision_tasks` / `vision_definitions`（Alembic b0008）。表名与列结构为草稿，最终存储布局待裁决，本节只声明边界。
+- **前端**：`/projects` 导航页（工作区组首位）——项目下拉切换 + 新建项目表单 + 视觉任务列表 + 定义历史（按版本展示类别表）；前端只走 `src/api/projects.ts` 适配层。组件测试不连工位（mock 适配层）。
+- **接口**：见 [docs/api.md](./api.md)「项目与视觉任务」节。
+
 ### 2.1 数据集管理 [T5；v1.4 重写 02/03/04/05/06/07]
 
 - **双形态**：托管数据集由平台创建并拥有真源与类别表；外部数据集仍是标准 YOLO 目录，只读不改写、无平台切分选择器。[v1.4-02/03]

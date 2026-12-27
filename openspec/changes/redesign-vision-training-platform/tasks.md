@@ -3,7 +3,9 @@
 ## 1. 项目与任务
 
 - [ ] 1.1 更新术语表和领域模型，区分视觉任务、训练请求与运行。用同一项目下两类任务验证类别表和输入约束相互隔离。
+  <!-- 进行中：术语表（GLOSSARY 项目域三词条）已入库；领域模型 Project/VisionTask/Definition + 迁移 b0008 与隔离验证用例 tests/test_projects.py 已在工作树完成并全绿（688 passed），但存储布局待裁决——草稿留 vlp-trainer-foundation 工作树联合交付，未入库 -->
 - [ ] 1.2 增加项目与任务管理 API、导航和表单，更新 docs/api.md。用不连接工位的前后端用例验证创建、切换与历史查看。
+  <!-- 进行中：docs/api.md「项目与视觉任务」节、前端 /projects 页 + 导航 + 适配层 + 6 项组件测试 + 导航测试已入库（前端 275 passed，实机 axtree 验收在 .scratch/redesign-foundation/evidence/）；后端 api/projects.py 在工作树（4 项契约测试绿），依赖 b0008 待裁决 -->
 
 ## 2. 资产与来源
 
