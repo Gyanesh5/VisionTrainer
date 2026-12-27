@@ -4,7 +4,7 @@ on:
   push:
     branches:
       - rewrite
-      - dev
+      - develop
   pull_request:
   workflow_dispatch:
 
