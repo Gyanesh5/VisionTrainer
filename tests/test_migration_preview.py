@@ -115,3 +115,24 @@ def test_preview_handles_missing_root(tmp_path):
     inv = preview_migration(tmp_path / "nope")
     assert inv.managed == () and inv.external == () and inv.conflicts == ()
     assert isinstance(inv, Inventory)
+
+
+# ---------------------------------------------------------------- 3.2 Run 引用细分（协调者 2026-12-28 补验）
+
+def test_run_split_reference_three_way(tmp_path):
+    """Run.split_uid 三态：None=合法历史无切分（不报）；存在于数据集 splits（正常）；
+    数据集在但 split_uid 指不到（未关联项）。不得把无切分合法历史误报。"""
+    root = _make_root(tmp_path)  # plate 有 split s1
+    runs = [
+        {"uid": "r-none", "dataset": "plate", "split_uid": None},      # 合法历史：无切分
+        {"uid": "r-ok", "dataset": "plate", "split_uid": "s1"},         # 正常关联
+        {"uid": "r-absent", "dataset": "plate", "split_uid": "absent"}, # 数据集在、切分不在
+        {"uid": "r-ghost", "dataset": "ghost", "split_uid": "s1"},      # 数据集都不在
+    ]
+    inv = preview_migration(root, runs=runs)
+    assert inv.unlinked_runs == ("r-absent", "r-ghost")
+    # 细分：r-absent 是 split 缺失，r-ghost 是 dataset 缺失
+    kinds = dict(inv.unlinked_reasons)
+    assert kinds == {"r-absent": "split_not_found", "r-ghost": "dataset_not_found"}
+    # 合法历史单独计数，供对账说明「无切分 N 条属正常」
+    assert inv.summary["runs_without_split"] == 1

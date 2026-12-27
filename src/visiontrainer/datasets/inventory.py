@@ -65,6 +65,7 @@ class Inventory:
     external: tuple[ExternalRef, ...]
     runs: tuple[dict, ...]
     unlinked_runs: tuple[str, ...]
+    unlinked_reasons: dict[str, str]  # uid → dataset_not_found / split_not_found
     conflicts: tuple[Conflict, ...]
     summary: dict = field(default_factory=dict)
 
@@ -162,8 +163,29 @@ def preview_migration(root: Path, *, runs: list[dict] | None = None) -> Inventor
                 conflicts.append(Conflict(m.name, "duplicate_registration", ""))
 
     runs_in = [dict(r) for r in (runs or [])]
-    managed_names = {m.name for m in managed} | {e.name for e in external}
-    unlinked = [r["uid"] for r in runs_in if r.get("dataset") not in managed_names]
+    managed_by_name = {m.name: m for m in managed}
+    managed_names = set(managed_by_name) | {e.name for e in external}
+    # Run 引用三态（3.2 记录未关联项，design.md:56「无法证明的关联保留待核对」）：
+    #   dataset 在、split_uid 为 None → 合法历史（无切分训练），不报；
+    #   dataset 在、split_uid 指不到该集的 splits → split_not_found；
+    #   dataset 不在 → dataset_not_found。
+    unlinked: list[str] = []
+    reasons: dict[str, str] = {}
+    without_split = 0
+    for r in runs_in:
+        ds = r.get("dataset")
+        if ds not in managed_names:
+            unlinked.append(r["uid"])
+            reasons[r["uid"]] = "dataset_not_found"
+            continue
+        sid = r.get("split_uid")
+        if sid is None:
+            without_split += 1
+            continue
+        m = managed_by_name.get(ds)
+        if m is None or sid not in {s.uid for s in m.splits}:
+            unlinked.append(r["uid"])
+            reasons[r["uid"]] = "split_not_found"
 
     summary = {
         "managed": len(managed),
@@ -172,9 +194,10 @@ def preview_migration(root: Path, *, runs: list[dict] | None = None) -> Inventor
         "annotations": sum(m.annotations for m in managed),
         "splits": sum(len(m.splits) for m in managed),
         "runs": len(runs_in),
+        "runs_without_split": without_split,
         "unlinked_runs": len(unlinked),
         "conflicts": len(conflicts),
     }
     return Inventory(root=root, managed=tuple(managed), external=tuple(external),
                      runs=tuple(runs_in), unlinked_runs=tuple(unlinked),
-                     conflicts=tuple(conflicts), summary=summary)
+                     unlinked_reasons=reasons, conflicts=tuple(conflicts), summary=summary)
