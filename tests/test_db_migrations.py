@@ -28,10 +28,11 @@ def _create_prealembic(engine) -> None:
     """造 pre-Alembic 基线形状库：metadata 全表 minus post-baseline 迁移新增表与新列。
 
     create_all 跟着当前 metadata 走，会把 post-baseline 表（票 122 runtime_settings、
-    票 123 model_releases）一并建出来——旧库模拟须剔除，否则 stamp 接入后的
-    upgrade head 重复建表。post-baseline 新列同理（票 126 失效标注列），建完剔除。
+    票 123 model_releases、openspec redesign b0008 项目域三表）一并建出来——旧库模拟须剔除，
+    否则 stamp 接入后的 upgrade head 重复建表。post-baseline 新列同理（票 126 失效标注列），建完剔除。
     """
-    post_baseline = {"runtime_settings", "model_releases"}
+    post_baseline = {"runtime_settings", "model_releases",
+                     "vision_projects", "vision_tasks", "vision_definitions"}
     for name, table in Base.metadata.tables.items():
         if name not in post_baseline:
             table.create(engine)
