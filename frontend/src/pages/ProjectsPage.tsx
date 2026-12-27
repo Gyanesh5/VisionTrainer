@@ -4,6 +4,7 @@ import {
   ApiRequestError,
   VISION_OUTPUT_ZH,
   projectsApi,
+  type ProjectBrief,
   type VisionOutput,
   type VisionTaskSpec,
 } from "../api/client";
@@ -34,12 +35,18 @@ function parseClasses(text: string): string[] {
   return [...seen];
 }
 
+interface TaskDraft {
+  spec: VisionTaskSpec;
+  classesText: string;
+}
+const EMPTY_DRAFT: TaskDraft = { spec: EMPTY_SPEC, classesText: "" };
+
 export function ProjectsPage() {
   const queryClient = useQueryClient();
   const [projectId, setProjectId] = useState<number | null>(null);
   const [newProject, setNewProject] = useState("");
-  const [spec, setSpec] = useState<VisionTaskSpec>(EMPTY_SPEC);
-  const [classesText, setClassesText] = useState("");
+  // 草稿按项目隔离：切项目不带走上一项目的任务草稿，切回时草稿还在
+  const [drafts, setDrafts] = useState<Record<number, TaskDraft>>({});
   const [formError, setFormError] = useState<string | null>(null);
 
   const projectsQ = useQuery({ queryKey: ["projects"], queryFn: projectsApi.list });
@@ -49,6 +56,12 @@ export function ProjectsPage() {
     projectId !== null && projects.some((p) => p.id === projectId)
       ? projectId
       : (projects[0]?.id ?? null);
+  const draft = (effectiveId !== null && drafts[effectiveId]) || EMPTY_DRAFT;
+  const { spec, classesText } = draft;
+
+  function setDraft(pid: number, patch: Partial<TaskDraft>) {
+    setDrafts((prev) => ({ ...prev, [pid]: { ...(prev[pid] || EMPTY_DRAFT), ...patch } }));
+  }
 
   const tasksQ = useQuery({
     queryKey: ["projects", effectiveId, "vision-tasks"],
@@ -65,7 +78,12 @@ export function ProjectsPage() {
     mutationFn: (name: string) => projectsApi.create({ name }),
     onSuccess: (created) => {
       setNewProject("");
-      setProjectId(created.id); // 新建后直接切到新项目
+      // 新项目先塞进列表缓存再切换：不等刷新，effectiveId 立刻命中新项目，
+      // 此刻提交任务不会回落到旧首项
+      queryClient.setQueryData<ProjectBrief[]>(["projects"], (old) =>
+        old?.some((p) => p.id === created.id) ? old : [...(old ?? []), created],
+      );
+      setProjectId(created.id);
       return invalidate();
     },
     onError: (e: unknown) =>
@@ -73,10 +91,16 @@ export function ProjectsPage() {
   });
 
   const addTask = useMutation({
-    mutationFn: (body: VisionTaskSpec) => projectsApi.addTask(effectiveId as number, body),
-    onSuccess: () => {
-      setSpec(EMPTY_SPEC);
-      setClassesText("");
+    // 目标项目随 variables 显式传入：不读闭包里的 effectiveId（可能是过期的）
+    mutationFn: (v: { pid: number; body: VisionTaskSpec }) => projectsApi.addTask(v.pid, v.body),
+    onSuccess: (_created, v) => {
+      // 只清发起请求的那个项目的草稿；用户已切到别的项目写新草稿时不动它
+      setDrafts((prev) => {
+        if (!(v.pid in prev)) return prev;
+        const next = { ...prev };
+        delete next[v.pid];
+        return next;
+      });
       return invalidate();
     },
     onError: (e: unknown) =>
@@ -102,7 +126,7 @@ export function ProjectsPage() {
       setFormError("任务名称与类别表不能为空");
       return;
     }
-    addTask.mutate({ ...spec, name: spec.name.trim(), classes });
+    addTask.mutate({ pid: effectiveId as number, body: { ...spec, name: spec.name.trim(), classes } });
   }
 
   return (
@@ -195,7 +219,7 @@ export function ProjectsPage() {
               <input
                 id="task-name"
                 value={spec.name}
-                onChange={(e) => setSpec({ ...spec, name: e.target.value })}
+                onChange={(e) => setDraft(effectiveId as number, { spec: { ...spec, name: e.target.value } })}
                 placeholder="如：缺陷框"
               />
             </div>
@@ -204,7 +228,9 @@ export function ProjectsPage() {
               <select
                 id="task-output"
                 value={spec.output}
-                onChange={(e) => setSpec({ ...spec, output: e.target.value as VisionOutput })}
+                onChange={(e) =>
+                  setDraft(effectiveId as number, { spec: { ...spec, output: e.target.value as VisionOutput } })
+                }
               >
                 {(Object.keys(VISION_OUTPUT_ZH) as VisionOutput[]).map((o) => (
                   <option key={o} value={o}>
@@ -220,7 +246,9 @@ export function ProjectsPage() {
                 type="number"
                 min={1}
                 value={spec.min_width}
-                onChange={(e) => setSpec({ ...spec, min_width: Number(e.target.value) })}
+                onChange={(e) =>
+                  setDraft(effectiveId as number, { spec: { ...spec, min_width: Number(e.target.value) } })
+                }
               />
             </div>
             <div className="form-row">
@@ -230,7 +258,9 @@ export function ProjectsPage() {
                 type="number"
                 min={1}
                 value={spec.min_height}
-                onChange={(e) => setSpec({ ...spec, min_height: Number(e.target.value) })}
+                onChange={(e) =>
+                  setDraft(effectiveId as number, { spec: { ...spec, min_height: Number(e.target.value) } })
+                }
               />
             </div>
             <div className="form-row">
@@ -239,7 +269,7 @@ export function ProjectsPage() {
                 <textarea
                   id="task-classes"
                   value={classesText}
-                  onChange={(e) => setClassesText(e.target.value)}
+                  onChange={(e) => setDraft(effectiveId as number, { classesText: e.target.value })}
                   placeholder="每行一个类别，或用逗号分隔"
                   rows={3}
                 />

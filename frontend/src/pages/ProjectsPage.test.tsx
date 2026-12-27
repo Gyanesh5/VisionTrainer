@@ -173,4 +173,88 @@ describe("ProjectsPage", () => {
     expect(create).not.toHaveBeenCalled();
     expect(addTask).not.toHaveBeenCalled();
   });
+
+  // ---------------------------------------------------------------- 延迟响应（竞态回归）
+
+  /** 可控 Promise：测试手动 resolve，模拟慢网络下的"飞行中"状态 */
+  function deferred<T>() {
+    let resolve!: (v: T) => void;
+    let reject!: (e: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  it("created_project_is_target_even_before_list_refresh", async () => {
+    /* 创建项目成功但列表刷新未返回时，effectiveId 不得回落到旧项目——此时提交任务必须进新项目 */
+    const user = userEvent.setup();
+    const created = deferred<ProjectBrief>();
+    create.mockReturnValue(created.promise);
+    // 列表刷新一直慢：invalidate 后的 list 调用挂着不回
+    const slowList = deferred<ProjectBrief[]>();
+    let listCalls = 0;
+    list.mockImplementation(() => {
+      listCalls += 1;
+      return listCalls === 1 ? Promise.resolve([a, b]) : slowList.promise;
+    });
+    renderPage();
+    await screen.findByRole("option", { name: "一线" });
+    await user.type(screen.getByLabelText("项目名称"), "三线");
+    await user.click(screen.getByRole("button", { name: "创建项目" }));
+    await waitFor(() => expect(create).toHaveBeenCalledWith({ name: "三线" }));
+    created.resolve({ id: 3, name: "三线" });
+    // 创建已成功、列表尚未刷新：选择器应已指向三线（不能回落一线）
+    await waitFor(() => expect(screen.getByLabelText("当前项目")).toHaveValue("3"));
+    await user.type(screen.getByLabelText("任务名称"), "新任务");
+    await user.type(screen.getByLabelText("类别表"), "x");
+    await user.click(screen.getByRole("button", { name: "创建视觉任务" }));
+    await waitFor(() => expect(addTask).toHaveBeenCalledTimes(1));
+    expect(addTask.mock.calls[0][0]).toBe(3); // 目标 = 新项目，不是旧首项 1
+    slowList.resolve([a, b, { id: 3, name: "三线" }]);
+  });
+
+  it("switching_project_isolates_task_draft", async () => {
+    /* 切换项目时任务草稿按项目隔离：一线写的草稿不带到二线 */
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByTestId("vision-task-3");
+    await user.type(screen.getByLabelText("任务名称"), "一线草稿");
+    await user.type(screen.getByLabelText("类别表"), "一线类别");
+    await user.selectOptions(screen.getByLabelText("当前项目"), "2");
+    await waitFor(() => expect(screen.getByText("该项目的视觉任务为空")).toBeInTheDocument());
+    expect(screen.getByLabelText("任务名称")).toHaveValue("");
+    expect(screen.getByLabelText("类别表")).toHaveValue("");
+    // 切回一线：草稿回来（按项目记忆，不是丢掉）
+    await user.selectOptions(screen.getByLabelText("当前项目"), "1");
+    await waitFor(() => expect(screen.getByLabelText("任务名称")).toHaveValue("一线草稿"));
+    expect(screen.getByLabelText("类别表")).toHaveValue("一线类别");
+  });
+
+  it("late_response_does_not_clear_new_project_draft", async () => {
+    /* 一线提交任务后立刻切到二线开始新草稿；一线的迟到响应不得清空二线草稿 */
+    const user = userEvent.setup();
+    const pending = deferred<VisionTaskBrief>();
+    addTask.mockReturnValue(pending.promise);
+    renderPage();
+    await screen.findByTestId("vision-task-3");
+    await user.type(screen.getByLabelText("任务名称"), "一线任务");
+    await user.type(screen.getByLabelText("类别表"), "a");
+    await user.click(screen.getByRole("button", { name: "创建视觉任务" }));
+    await waitFor(() => expect(addTask).toHaveBeenCalledWith(1, expect.objectContaining({ name: "一线任务" })));
+    // 请求飞行中：切到二线，写新草稿
+    await user.selectOptions(screen.getByLabelText("当前项目"), "2");
+    await waitFor(() => expect(screen.getByText("该项目的视觉任务为空")).toBeInTheDocument());
+    await user.type(screen.getByLabelText("任务名称"), "二线草稿");
+    // 一线的响应现在才回来
+    pending.resolve({ id: 9, name: "一线任务" });
+    await waitFor(() => expect(screen.getByLabelText("当前项目")).toHaveValue("2"));
+    // 二线草稿必须完好
+    expect(screen.getByLabelText("任务名称")).toHaveValue("二线草稿");
+    // 切回一线：一线表单已被清空（它自己的成功响应清的是它自己）
+    await user.selectOptions(screen.getByLabelText("当前项目"), "1");
+    await waitFor(() => expect(screen.getByLabelText("当前项目")).toHaveValue("1"));
+    expect(screen.getByLabelText("任务名称")).toHaveValue("");
+  });
 });
