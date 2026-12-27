@@ -722,6 +722,85 @@ export const datasetsApi = {
     ),
 };
 
+// ---------------------------------------------------------------- 项目域（openspec redesign-vision-training-platform 1.2）
+
+/** 视觉任务输出类型（GLOSSARY 项目域：分类 / 检测 / 分割 / 姿态 / 旋转框；服务端 Literal 同枚举） */
+export type VisionOutput = "classify" | "detect" | "segment" | "pose" | "obb";
+
+export const VISION_OUTPUT_ZH: Record<VisionOutput, string> = {
+  classify: "分类",
+  detect: "检测",
+  segment: "分割",
+  pose: "姿态",
+  obb: "旋转框",
+};
+
+/** 项目 / 视觉任务共用的最小视图（GET、POST、PUT 同形） */
+export interface ProjectBrief {
+  id: number;
+  name: string;
+}
+
+export type VisionTaskBrief = ProjectBrief;
+
+/** 视觉任务定义（新建 body；修订另带 expected_version） */
+export interface VisionTaskSpec {
+  name: string;
+  output: VisionOutput;
+  /** 输入尺寸下限（正整数像素） */
+  min_width: number;
+  min_height: number;
+  /** 类别表（≥1 个，去重）——按视觉任务隔离 */
+  classes: string[];
+}
+
+export interface VisionTaskRevision extends VisionTaskSpec {
+  expected_version: number;
+}
+
+/** 定义版本（只追加；version 在视觉任务内递增） */
+export interface DefinitionVersion extends VisionTaskSpec {
+  version: number;
+}
+
+/** GET /projects/{pid}/vision-tasks/{tid}：定义历史（版本升序） */
+export interface DefinitionHistory {
+  id: number;
+  name: string;
+  history: DefinitionVersion[];
+}
+
+export const projectsApi = {
+  list: () => request<ProjectBrief[]>("/api/v1/projects"),
+  create: (body: { name: string }) =>
+    request<ProjectBrief>("/api/v1/projects", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  rename: (pid: number, body: { name: string }) =>
+    request<ProjectBrief>(`/api/v1/projects/${pid}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  tasks: (pid: number) => request<VisionTaskBrief[]>(`/api/v1/projects/${pid}/vision-tasks`),
+  history: (pid: number, tid: number) =>
+    request<DefinitionHistory>(`/api/v1/projects/${pid}/vision-tasks/${tid}`),
+  addTask: (pid: number, body: VisionTaskSpec) =>
+    request<VisionTaskBrief>(`/api/v1/projects/${pid}/vision-tasks`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  revise: (pid: number, tid: number, body: VisionTaskRevision) =>
+    request<VisionTaskBrief>(`/api/v1/projects/${pid}/vision-tasks/${tid}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+};
+
 // ---------------------------------------------------------------- 训练域元数据与提交
 
 /** 训练参数白名单元数据项（GET /training/params；对齐 ultralytics 官方参数面） */

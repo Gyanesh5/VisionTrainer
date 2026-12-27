@@ -43,6 +43,7 @@ function renderShell() {
         <Routes>
           <Route element={<AppShell><><Outlet /><LocationProbe /></></AppShell>}>
             <Route path="/overview" element={<div>总览主体</div>} />
+            <Route path="/projects" element={<div>项目主体</div>} />
             <Route path="/datasets" element={<div>数据集占位</div>} />
             <Route path="/training" element={<div>训练占位</div>} />
             <Route path="/deploy" element={<div>部署占位</div>} />
@@ -69,6 +70,8 @@ afterEach(() => {
 describe("AppShell", () => {
   it("renders_six_grouped_nav_items", () => {
     renderShell();
+    // openspec redesign-vision-training-platform 1.2：项目进工作区导航（总览之后、数据集之前）
+    expect(screen.getByRole("link", { name: "项目" })).toBeInTheDocument();
     expect(screen.getByText("数据集")).toBeInTheDocument();
     expect(screen.getByText("训练")).toBeInTheDocument();
     // 票 121：导航「部署」改名「模型」（页面以 Run 权重为模型真源）
@@ -109,6 +112,14 @@ describe("AppShell", () => {
     await user.click(screen.getByRole("link", { name: "系统" }));
     await waitFor(() => expect(screen.getByText("系统主体")).toBeInTheDocument());
     expect(screen.getByTestId("pathname")).toHaveTextContent("/system");
+  });
+
+  it("navigates_to_projects_page", async () => {
+    const user = userEvent.setup();
+    renderShell();
+    await user.click(screen.getByRole("link", { name: "项目" }));
+    await waitFor(() => expect(screen.getByText("项目主体")).toBeInTheDocument());
+    expect(screen.getByTestId("pathname")).toHaveTextContent("/projects");
   });
 
   it("shows_connection_light_with_text_encoding", () => {
