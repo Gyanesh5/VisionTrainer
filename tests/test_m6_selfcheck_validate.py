@@ -171,3 +171,24 @@ def test_selfcheck_probes_only_configured_dirs(tmp_path):
     by_key = {i["key"]: i for i in result["items"]}
     assert by_key["dirs"]["severity"] == "ok"
     assert list(ds.iterdir()) == []  # 探针即写即删
+
+
+def test_selfcheck_probe_preserves_existing_same_name_file_and_cleans_only_itself(tmp_path):
+    """探针不得覆盖/删除用户目录里恰好叫 `.vt_write_test` 的文件；用唯一临时名、只清自己。
+
+    固定探针名的风险：`write_text("")` 清空同名文件、`unlink` 删掉它。回归：预置有内容的同名文件，
+    自检后内容与 mtime 原样；目录里除它之外无新增残留。
+    """
+    from visiontrainer.core.selfcheck import run_selfcheck
+
+    sentinel = tmp_path / "ds" / ".vt_write_test"
+    sentinel.parent.mkdir()
+    sentinel.write_text("用户的文件，不是探针", encoding="utf-8")
+    before = sentinel.stat().st_mtime_ns
+    cfg = _cfg(tmp_path)
+    result = run_selfcheck(cfg)
+    by_key = {i["key"]: i for i in result["items"]}
+    assert by_key["dirs"]["severity"] == "ok"
+    assert sentinel.read_text(encoding="utf-8") == "用户的文件，不是探针"
+    assert sentinel.stat().st_mtime_ns == before
+    assert sorted(p.name for p in sentinel.parent.iterdir()) == [".vt_write_test"], "探针残留了别的文件"

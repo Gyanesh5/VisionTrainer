@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import tempfile
 from pathlib import Path
 
 # 解释器探针结果缓存：{路径: (mtime, 输出)}——避免每次自检都拉子进程
@@ -92,9 +93,14 @@ def _check_dirs(cfg: dict) -> dict:
         p = Path(str(raw)).expanduser()
         try:
             p.mkdir(parents=True, exist_ok=True)
-            probe = p / ".vt_write_test"
-            probe.write_text("", encoding="utf-8")
-            probe.unlink()
+            # 唯一临时名、只清自身：固定名（如 .vt_write_test）会清空并删掉用户同名文件
+            fd, tmp = tempfile.mkstemp(prefix=".vt_write_probe-", dir=p)
+            try:
+                os.write(fd, b"")
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+                Path(tmp).unlink(missing_ok=True)
         except OSError as exc:
             bad.append(f"{label} → {p}：{exc.strerror or exc}")
     return {
