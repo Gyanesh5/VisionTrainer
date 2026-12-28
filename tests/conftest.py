@@ -21,6 +21,7 @@ import os
 import sqlite3
 import sys
 import threading
+from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
 
@@ -42,7 +43,17 @@ JPG_MAGIC = b"\xff\xd8\xff\xe0" + b"\x00" * 32
 # ---------------------------------------------------------------- 生产账本对账
 
 def prod_coords() -> tuple[Path, Path, Path]:
-    """(生产库, 生产数据集根, 生产产物根)——config 缺省键按 config.py 的同名缺省补齐。"""
+    """(生产库, 生产数据集根, 生产产物根)——config 缺省键按 config.py 的同名缺省补齐。
+
+    `VT_PROD_COORDS`（`db|datasets|runs`，三段绝对路径）在场时优先：隔离壳把
+    config.example.toml 只读盖在 config.toml 上后，`load_config()` 看到的是示例配置，
+    对账基线若仍从它取就会退化成 tmpfs 空目录——守卫形同虚设。壳外先算好真实坐标注入，
+    守卫与业务配置解耦：业务读示例配置，对账盯真实生产根。残缺值回落配置真值。
+    """
+    env = os.environ.get("VT_PROD_COORDS", "")
+    parts = [Path(x) for x in env.split("|") if x] if env else []
+    if len(parts) == 3 and all(p.is_absolute() for p in parts):
+        return parts[0], parts[1], parts[2]
     training = _real_load_config(REPO_ROOT / "config.toml").get("training", {})
     db = Path(training.get("db_url", "sqlite:///data/visiontrainer.db").removeprefix("sqlite:///"))
     return (db if db.is_absolute() else REPO_ROOT / db,
@@ -170,6 +181,51 @@ def datasets_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     root.mkdir(exist_ok=True)
     monkeypatch.setattr(svc, "get_datasets_root", lambda: root)
     return root
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _datasets_root_session_floor(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+    """会话级防回退（第一道防线，覆盖并行时序竞态）。
+
+    每测的 `_datasets_root_floor` 用 monkeypatch 换址、测后撤销；撤销到下一测装上之间，
+    跨测试存活的后台线程（实测：`manager._writeback_trained_async` 的 trained 回写线程，
+    xdist 并行下 2026-12-28 命中）会调到 `get_datasets_root()` 真身 → 读 config.toml 真值
+    → mkdir 本机生产根。会话级把真身整体换到一个 pytest 临时工厂目录：任何时刻、任何线程，
+    没有夹具在位也不会落到生产路径。会话级不撤销（整个 pytest 会话都在隔离壳内）。
+    """
+    root = tmp_path_factory.mktemp("datasets-session-floor")
+
+    def _session_floor() -> Path:
+        root.mkdir(parents=True, exist_ok=True)
+        return root
+
+    original = svc.get_datasets_root
+    svc.get_datasets_root = _session_floor
+    try:
+        yield
+    finally:
+        svc.get_datasets_root = original  # 还原真身（语义不变）
+
+
+@pytest.fixture(autouse=True)
+def _datasets_root_floor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """测试层防回退：任何测试漏用 `datasets_root` / `isolated_config` 夹具时，
+    `svc.get_datasets_root()` 不得回落到 config.toml 真值（本机 = 生产根）。
+
+    根因（2026-12-28）：`build_dataset(...)` 不传 `root=` 且测试只取 `isolated_cfg`（纯函数、
+    不打补丁）→ 数据集经 `get_datasets_root()` 直写 config.toml 真值指向的生产根（`<datasets_dir>/m8`）。
+    会话级「生产账本对账」是事后抓泄漏的第二道防线；本夹具是事前第一道，二者并存不互相替代
+    （对账守卫原样保留，不因本夹具削弱）。显式 `datasets_root` 夹具随后覆盖为同值。
+    目录延迟创建：与真身同语义（调用时才 mkdir），不在每测 tmp_path 预建——否则
+    `test_importing_main_has_zero_side_effects` 的「临时 CWD 里什么都没被造出来」断言被本夹具自己打破。
+    """
+    root = tmp_path / "datasets"
+
+    def _floor() -> Path:
+        root.mkdir(parents=True, exist_ok=True)
+        return root
+
+    monkeypatch.setattr(svc, "get_datasets_root", _floor)
 
 
 def make_image(dir_: Path, name: str, magic: bytes = PNG_MAGIC) -> Path:

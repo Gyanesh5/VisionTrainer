@@ -135,3 +135,60 @@ def test_report_problems_complete_per_entry(tmp_path):
     assert unk["detail"] == "bus"  # 未登记类别明细随条目给出
     assert report["background"] == 2 and report["labeled"] == 3  # 坏 JSON 图与空标注图各计负样本
     assert report["ok"] is False
+
+
+# ---------------------------------------------------------------- 自检不得触及缺省生产根（2026-12-28）
+
+def test_selfcheck_missing_dir_keys_never_touches_home_default(tmp_path, monkeypatch):
+    """cfg 缺 datasets_dir / runs_dir / model_lib_dir 时，自检不得向 `~/...` 缺省根写探针。
+
+    风险：缺省值硬编码 `~/visiontrainer/datasets` 即生产根；测试夹具 cfg 少键时 lifespan 自检
+    会对生产数据集根 mkdir + 写删 `.vt_write_test`。隔离 HOME 复现：HOME 指向空临时目录，
+    跑完后其下不得出现任何文件或目录；缺键项应报 error 并给出修复指引，而非静默探测别处。
+    """
+    from visiontrainer.core.selfcheck import run_selfcheck
+
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    cfg = {"training": {"python": sys.executable}}  # 三个目录键全部缺失
+    result = run_selfcheck(cfg)
+    by_key = {i["key"]: i for i in result["items"]}
+    assert by_key["dirs"]["severity"] == "error"
+    assert "datasets_dir" in by_key["dirs"]["summary"] and "runs_dir" in by_key["dirs"]["summary"]
+    assert by_key["dirs"]["detail"]  # 带修复指引
+    assert list(home.iterdir()) == [], f"自检向隔离 HOME 写了东西：{list(home.iterdir())}"
+
+
+def test_selfcheck_probes_only_configured_dirs(tmp_path):
+    """配置齐全时探针只落配置指定的目录（已存在目录也探，且不留残留）。"""
+    from visiontrainer.core.selfcheck import run_selfcheck
+
+    ds = tmp_path / "ds"
+    ds.mkdir()
+    cfg = _cfg(tmp_path)
+    result = run_selfcheck(cfg)
+    by_key = {i["key"]: i for i in result["items"]}
+    assert by_key["dirs"]["severity"] == "ok"
+    assert list(ds.iterdir()) == []  # 探针即写即删
+
+
+def test_selfcheck_probe_preserves_existing_same_name_file_and_cleans_only_itself(tmp_path):
+    """探针不得覆盖/删除用户目录里恰好叫 `.vt_write_test` 的文件；用唯一临时名、只清自己。
+
+    固定探针名的风险：`write_text("")` 清空同名文件、`unlink` 删掉它。回归：预置有内容的同名文件，
+    自检后内容与 mtime 原样；目录里除它之外无新增残留。
+    """
+    from visiontrainer.core.selfcheck import run_selfcheck
+
+    sentinel = tmp_path / "ds" / ".vt_write_test"
+    sentinel.parent.mkdir()
+    sentinel.write_text("用户的文件，不是探针", encoding="utf-8")
+    before = sentinel.stat().st_mtime_ns
+    cfg = _cfg(tmp_path)
+    result = run_selfcheck(cfg)
+    by_key = {i["key"]: i for i in result["items"]}
+    assert by_key["dirs"]["severity"] == "ok"
+    assert sentinel.read_text(encoding="utf-8") == "用户的文件，不是探针"
+    assert sentinel.stat().st_mtime_ns == before
+    assert sorted(p.name for p in sentinel.parent.iterdir()) == [".vt_write_test"], "探针残留了别的文件"

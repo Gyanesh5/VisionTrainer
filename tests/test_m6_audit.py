@@ -42,12 +42,20 @@ def _label(path: Path, labels: list[str]) -> Path:
     return path
 
 
+def _stable_hash(text: str) -> int:
+    """跨进程稳定的哈希（CI 52125084824 根因）：`hash()` 对 str 按进程随机加盐，
+    不同 seed 会以约 1.5% 概率碰撞成同一张图（PYTHONHASHSEED=6/205 可复现 exact==2）。"""
+    import hashlib
+
+    return int.from_bytes(hashlib.sha256(text.encode("utf-8")).digest()[:4], "big")
+
+
 def _pattern_png(path: Path, seed: str, size=64) -> Path:
     """确定性纹理图：逐像素由 seed 派生——不同名不同图，phash 有区分度。"""
     from PIL import Image
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    h = abs(hash(seed)) % 251 + 4
+    h = _stable_hash(seed) % 251 + 4
     img = Image.new("L", (size, size))
     px = img.load()
     for y in range(size):
@@ -62,7 +70,7 @@ def _ds_dir(tmp_path: Path, files: list[tuple[str, str]]) -> Path:
     d = tmp_path / "ds"
     (d / "source").mkdir(parents=True, exist_ok=True)
     for name, cls in files:
-        _png(d / "source" / f"{name}.png", color=(hash(name) % 255, 0, 0))
+        _png(d / "source" / f"{name}.png", color=(_stable_hash(name) % 255, 0, 0))
         _label(d / "source" / f"{name}.json", [cls])
     return d
 

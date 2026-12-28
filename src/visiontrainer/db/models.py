@@ -333,3 +333,29 @@ def init_db(db_url: str = "sqlite:///data/visiontrainer.db") -> sessionmaker:
     factory = sessionmaker(bind=engine, expire_on_commit=False)
     set_session_factory(factory)
     return factory
+
+
+class Project(Base):
+    __tablename__ = "vision_projects"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(unique=True)
+
+
+class VisionTask(Base):
+    __tablename__ = "vision_tasks"
+    __table_args__ = (UniqueConstraint("project_id", "name"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("vision_projects.id"))
+    name: Mapped[str]
+
+
+class Definition(Base):
+    """只追加。版本号在视觉任务内递增，联合主键阻止并发覆盖。"""
+
+    __tablename__ = "vision_definitions"
+
+    vision_id: Mapped[int] = mapped_column(ForeignKey("vision_tasks.id"), primary_key=True)
+    version: Mapped[int] = mapped_column(primary_key=True)
+    spec: Mapped[dict] = mapped_column(JSON)

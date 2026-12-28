@@ -23,6 +23,16 @@ Trainer 子进程（训练 venv：ultralytics/torch）       matplotlib 渲染�
 
 ## 2. 功能规格
 
+### 2.0 项目与视觉任务 [openspec redesign-vision-training-platform 1.1/1.2；2026-12-28]
+
+- **项目（Project）**：本地组织容器，一个项目下挂多个视觉任务；不持有类别表，不直接进训练队列。名称全局唯一（两端空白剥除）。
+- **视觉任务（Vision task）**：项目内对一类视觉问题的定义——输出类型（classify / detect / segment / pose / obb）、输入尺寸下限（`min_width` / `min_height`，正整数）、类别表（≥1 个去重名称）。同项目同名拒绝；同项目下分类与检测任务各自持有独立类别表与输入约束，互不影响。
+- **定义版本（Definition version）**：定义只追加、从 version 1 递增；修订带 `expected_version` 做乐观并发，与库中最新版本不一致 409 而不覆盖；历史版本升序可查。
+- **与执行域的边界**：视觉任务只承载定义，与任务（Task，一次训练请求）/ 运行（Run，一次执行）是三个实体；本节端点不写 `tasks` / `runs` 表（契约测试锁定）。样本、资产引用与数据集版本由后续变更（version-sample-annotations / freeze-dataset-versions）交付。
+- **存储**：SQLite 三表 `vision_projects` / `vision_tasks` / `vision_definitions`（Alembic b0008，纯关系表、无文件列、不动既有表；`vision_definitions` 联合主键 `(vision_id, version)` 只追加）。资产目录与样本引用的存储布局由后续变更交付。
+- **前端**：`/projects` 导航页（工作区组首位）——项目下拉切换 + 新建项目表单 + 视觉任务列表 + 定义历史（按版本展示类别表）；前端只走 `src/api/projects.ts` 适配层。组件测试不连工位（mock 适配层）。
+- **接口**：见 [docs/api.md](./api.md)「项目与视觉任务」节。
+
 ### 2.1 数据集管理 [T5；v1.4 重写 02/03/04/05/06/07]
 
 - **双形态**：托管数据集由平台创建并拥有真源与类别表；外部数据集仍是标准 YOLO 目录，只读不改写、无平台切分选择器。[v1.4-02/03]
@@ -68,7 +78,7 @@ Trainer 子进程（训练 venv：ultralytics/torch）       matplotlib 渲染�
 - **数据格式绑定** [v1.4-04]：`backend_id → format_id` 注册表当前只有 `ultralytics → yolo`；Task 与快照记 format_id，训练表单只读一行「数据格式：YOLO（Ultralytics）」，不提供训练格式选择器。
 - **单飞 FIFO**：同一时刻一个 Run 在跑，完成自动取下一个；pynvml 外部占用检测，占用则队首留 queued 并提示原因。显存感知并行、CPU 兜底**不做**；`device` 字符串透传，零 DDP。
 - **执行内核**：平台自研 Runner（搬运 trainer.py 进程树管理），指标采集 = worker 内 `add_callback("on_fit_epoch_end")` 直推 + `results.csv` 轮询兜底，不做 stdout 解析。
-- **生命周期**：训练子进程 `start_new_session` 脱离；平台重启**孤儿收养**（pid + csv 恢复监控）；停止链 SIGTERM → `trainer.stop` → 超时 killpg SIGKILL。
+- **生命周期**：训练子进程 `start_new_session` 脱离；平台重启**孤儿收养**（pid + csv 恢复监控）；停止链 SIGTERM → `trainer.stop` → 超时 killpg SIGKILL。停机（2026-12-28）：lifespan 关闭 join 出队线程，`stop()` **如实返回线程是否已退出**（在途出队 join 超时返回 False，lifespan 记 warning 不静默、不抛）；停机置位后尚未 Popen 的 Run 回滚 queued、**不再拉起子进程**（否则重启后被 adopt 当孤儿误判终态）；停机后立即重启**复用**仍存活的出队线程与 adopter（清停机信号），不另起第二条——队列不停摆、不并发。
 - **状态机**：queued / running / stopping / done / failed / cancelled；`source: manual|agent`；**队列单元 = Run**，Task↔Run 一对多；Task.status 为聚合冗余（在跑/排队优先，否则取最新一轮终态）。
 - **派生新鲜度门与出队六步** [v1.4-03/04，ADR 0011/0012]：①成员段计算实效集；②检查格式池 `converter_version / projection_version / classes_sha`，任一失配整池重建；③逐实效成员计算 `adapter.encode_image(project(JSON))` 并与池文件**逐字节比对**、不一致即重写并补齐图片链接，`broken` 拒训，投影 drops 按 M9 确认门放行（未确认/账外新丢弃拒训，已确认的丢弃形状不进训练）；④移除真源已不存在者的池链接与标签；⑤写逐 Run 训练入口与 `labels_frozen/`；⑥快照冻结 `format{format_id, converter_version, projection_version, class_map, entry_path}`。改完标注直接开训是唯一正确用法，导出标注不再承重；外部数据集不走平台格式池。
 - **Run 目录命名** [ADR 0013]：`runs/<任务目录>/<Run 目录>` 两级可读——任务级取任务名（清洗非法字符、截 80 字符），Run 级取 `{开训时刻 %Y%m%d_%H%M%S}_r{轮次}`（与 `runs.started_at` 同源）；uid 只作库内与 API 标识，任务重名或同级重名兜底追加 `-{uid}` 后缀。

@@ -6,11 +6,12 @@ import { useEvents, formatClock } from "../ws/useEvents";
 
 /**
  * 六导航壳（v2 定稿，Penpot「VisionTrainer v2」B 案）：52px 顶栏（品牌块 + 队列
- * chip + WS 状态灯）+ 左侧分组导航（工作区：总览/数据集/训练/模型/Agent；设置：
+ * chip + WS 状态灯）+ 左侧分组导航（工作区：总览/项目/数据集/训练/模型/Agent；设置：
  * 系统）+ 主区 Outlet。
  *
  * v2 信息架构变化：日志退出侧导航（路由 /logs 保留，入口在系统页）；「总览」
  * 承载工厂现状（正在训练/待办/最近 Run/画廊/联动环）。
+ * 项目页（openspec redesign-vision-training-platform 1.2）进工作区组，位于总览之后。
  * 顶栏队列 chip（v2 全局队列可见性）：空闲灰点 / 训练中 accent 点 / 排队计数。
  *
  * 状态灯是 D 族硬指标：WS 事件通道连接态顶栏常显——在线绿点（state-ok）、
@@ -75,6 +76,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <nav aria-label="主导航" style={{ display: "contents" }}>
             <span className="nav-group-label">工作区</span>
             <NavItem to="/overview" label="总览" />
+            <NavItem to="/projects" label="项目" />
             <NavItem to="/datasets" label="数据集" />
             <NavItem to="/training" label="训练" />
             <NavItem to="/deploy" label="模型" />

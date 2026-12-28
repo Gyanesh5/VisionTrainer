@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import tempfile
 from pathlib import Path
 
 # 解释器探针结果缓存：{路径: (mtime, 输出)}——避免每次自检都拉子进程
@@ -72,20 +73,34 @@ def _check_entry_files(cfg: dict) -> dict:
 
 
 def _check_dirs(cfg: dict) -> dict:
+    """目录指向检查：只探测配置显式给出的目录，缺键报 error 而不回落 `~/...` 缺省根。
+
+    缺省根（`~/visiontrainer/datasets`）就是生产根——自检对缺键静默探测等于向生产数据集根
+    写删探针（2026-12-28 测试期实测）。create_app 接受注入 cfg 的意图是"按注入配置自检"，
+    缺键就明示让用户补配置，不替他猜位置。
+    """
     training = cfg.get("training", {})
     checks = {
-        "datasets_dir（数据集根）": training.get("datasets_dir", "~/visiontrainer/datasets"),
-        "runs_dir（产物根）": training.get("runs_dir", "~/visiontrainer/runs"),
-        "model_lib_dir（模型库）": training.get("model_lib_dir", "~/Documents/x-anylabeling-models"),
+        "datasets_dir（数据集根）": training.get("datasets_dir"),
+        "runs_dir（产物根）": training.get("runs_dir"),
+        "model_lib_dir（模型库）": training.get("model_lib_dir"),
     }
     bad = []
     for label, raw in checks.items():
+        if not raw:
+            bad.append(f"{label} → 未配置")
+            continue
         p = Path(str(raw)).expanduser()
         try:
             p.mkdir(parents=True, exist_ok=True)
-            probe = p / ".vt_write_test"
-            probe.write_text("", encoding="utf-8")
-            probe.unlink()
+            # 唯一临时名、只清自身：固定名（如 .vt_write_test）会清空并删掉用户同名文件
+            fd, tmp = tempfile.mkstemp(prefix=".vt_write_probe-", dir=p)
+            try:
+                os.write(fd, b"")
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+                Path(tmp).unlink(missing_ok=True)
         except OSError as exc:
             bad.append(f"{label} → {p}：{exc.strerror or exc}")
     return {

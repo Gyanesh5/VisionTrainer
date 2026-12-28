@@ -6,6 +6,7 @@ import json
 import os
 import re
 import signal
+import sqlite3
 import sys
 import time
 from pathlib import Path
@@ -338,7 +339,9 @@ def test_orphan_adoption_after_platform_restart(tmp_path, datasets_root, detect_
                 break
             time.sleep(0.2)
         assert run["status"] == "running"
-        run_uid, pid = run["uid"], None
+        run_uid = run["uid"]
+        _wait_pid(tmp_path / "db.sqlite", run_uid)  # 等子进程真正启动（见 _wait_pid）
+        pid = None
         # 读取 pid（模拟平台崩溃：直接退出 client，子进程因脱离而存活）
         import sqlite3
 
@@ -437,6 +440,7 @@ def test_adopted_run_natural_exit_judged_done(tmp_path, datasets_root, detect_so
                 break
             time.sleep(0.1)
         assert run["status"] == "running"
+        _wait_pid(tmp_path / "db.sqlite", run["uid"])  # 等子进程真正启动（见 _wait_pid）
 
     app2 = create_app(cfg=cfg, serve_frontend=False)
     with TestClient(app2) as c2:
@@ -560,6 +564,24 @@ def _run_pid(db_path: Path, uid: str) -> int:
     return pid
 
 
+def _wait_pid(db_path: Path, uid: str, timeout: float = 15.0) -> int:
+    """等 pid 落库（子进程真正启动）——status=running 与 pid 提交之间有可观测窗口
+    （payload/快照/Popen 在后）。停机检查点（_launch_inner 紧贴 Popen）会在 stop 置位时
+    把尚未启动的 Run 回滚 queued、不拉起子进程；收养测试的前提是「脱离进程已存活」，
+    故必须等 pid 就位再退出 lifespan，否则偶发 pid=None（2026-12-28 隔离复验实测）。"""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        conn = sqlite3.connect(db_path)
+        try:
+            row = conn.execute("SELECT pid FROM runs WHERE uid=?", (uid,)).fetchone()
+        finally:
+            conn.close()
+        if row and row[0]:
+            return int(row[0])
+        time.sleep(0.05)
+    raise AssertionError(f"pid 未在 {timeout}s 内落库：{uid}")
+
+
 def _wait_run_status(client: TestClient, run_uid: str, statuses: set[str], timeout: float) -> str:
     deadline = time.time() + timeout
     status = None
@@ -598,6 +620,7 @@ def test_adopt_stopping_orphan_resumes_stop_chain(tmp_path, datasets_root, detec
                 break
             time.sleep(0.1)
         assert run_uid, "训练未进入 running"
+        _wait_pid(db, run_uid)  # 等子进程真正启动（见 _wait_pid）
         # 事故时序：停止请求已落库（stopping），进程吞了 SIGTERM 仍在跑，随即平台重启
         _db_exec(db, "UPDATE runs SET status='stopping' WHERE uid=?", (run_uid,))
     pid = _run_pid(db, run_uid)
