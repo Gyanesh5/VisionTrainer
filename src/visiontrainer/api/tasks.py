@@ -315,10 +315,17 @@ def delete_model_dir(name: str, request: Request):
 @router.post("/runs/{uid}/deploy")
 @_maps_errors
 def deploy_run(uid: str, request: Request, body: dict | None = None):
-    """一键部署（09 号票）：导出 ONNX + 组装模型库 + 导出验证，后台执行。长操作：登记 `run:{uid}:deploy`。"""
+    """一键部署（09 号票）：导出 ONNX + 组装模型库 + 导出验证，后台执行。长操作：登记 `run:{uid}:deploy`。
+
+    模型库取 body 注入 → app 配置（`training.model_lib_dir`）→ load_config 兜底，与
+    release_run / model-library 同款读法（票 126：派生目录位置须可注入，测试与盘上配置解耦）。
+    此前只传 body，service 回退读盘——注入配置被忽略，产物落到磁盘配置指向的库。
+    """
     body = body or {}
+    cfg = (getattr(request.app.state, "cfg", {}) or {}).get("training", {})
     with long_op(f"run:{uid}:deploy", f"部署导出 · {uid}", scope=uid):
-        return tsvc.deploy_run(_manager(request), uid, model_lib_dir=body.get("model_lib_dir"))
+        return tsvc.deploy_run(_manager(request), uid,
+                               model_lib_dir=body.get("model_lib_dir") or cfg.get("model_lib_dir"))
 
 
 @router.post("/runs/{uid}/release")

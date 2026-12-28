@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -20,8 +21,10 @@ from fastapi.staticfiles import StaticFiles
 from .api import router as api_router
 from .config import load_config
 from .db.models import init_db
-from .training.manager import ManagerSettings, TrainingManager, set_manager
+from .training.manager import STOP_TIMEOUT, ManagerSettings, TrainingManager, set_manager
 from .ws import bind_loop, stream, subscribe, unsubscribe
+
+_logger = logging.getLogger(__name__)
 
 _FRONTEND_DIST = Path(__file__).parent.parent.parent / "frontend" / "dist"
 
@@ -103,7 +106,14 @@ def create_app(cfg: dict | None = None, serve_frontend: bool = True) -> FastAPI:
                 yield
         finally:
             tuner.shutdown_all(manager)  # 关停循环线程：孤儿线程会跨会话决策/烧配额
-            manager.stop()  # join 出队线程：daemon 队列线程不得跨 lifespan 存活（见 TrainingManager.stop）
+            # join 出队线程：daemon 队列线程不得跨 lifespan 存活（见 TrainingManager.stop）。
+            # 返回 False = 在途出队（check_pool / 快照落盘）尚未走到停机检查点、join 超时：
+            # 不抛（关闭链后续仍须走完）但不静默——点名线程仍活，下次 start() 复用它而非重起。
+            exited = manager.stop()
+            if not exited:
+                _logger.warning(
+                    "lifespan 关闭：出队线程 queue-loop 在 %.0fs 内未退出（在途出队尚未走到停机检查点），"
+                    "线程仍存活；下次 start() 将复用该线程，不另起新线程", STOP_TIMEOUT)
 
     app = FastAPI(title="VisionTrainer", version="0.1.0", lifespan=lifespan)
     app.include_router(api_router, prefix="/api")

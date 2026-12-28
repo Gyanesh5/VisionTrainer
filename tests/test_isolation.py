@@ -105,3 +105,41 @@ def test_isolated_cfg_redirects_every_write_target():
     # 真值其余键照搬：训练 venv 等仍指向 config.toml，夹具不臆造环境
     real = pytest.importorskip("visiontrainer.config").load_config(REPO_ROOT / "config.toml")
     assert t["python"] == real["training"]["python"]
+
+
+def test_datasets_root_never_falls_back_to_prod_without_fixture(tmp_path):
+    """测试层防回退（conftest autouse `_datasets_root_floor`）：本测**不取**任何隔离夹具，
+    `get_datasets_root()` 也必须落在本测 tmp_path，而不是 config.toml 真值（本机 = 生产根）。
+
+    回归锚：2026-12-28 草稿 `build_dataset("m8")` 无 root= 回落生产根，对账守卫抓到 0→22 文件。
+    守卫抓到是事后；本断言要求事前就不落到那里。
+    """
+    from visiontrainer.datasets import service as svc
+
+    prod_datasets = prod_coords()[1]
+    root = svc.get_datasets_root()
+    assert root == tmp_path / "datasets", f"未取夹具时数据集根回落到了真实路径：{root}"
+    assert root != prod_datasets
+    assert root.is_relative_to(tmp_path)
+
+
+# ---------------------------------------------------------------- 守卫对账基线与业务配置解耦（协调者 2026-12-28）
+
+def test_prod_coords_honor_env_override(tmp_path, monkeypatch):
+    """隔离壳把 config.example.toml 盖在 config.toml 上时，`load_config()` 看到的是示例配置；
+    对账守卫的「生产坐标」若仍从它取，就退化为 tmpfs 空目录——守卫形同虚设。
+    守卫须经 `VT_PROD_COORDS`（壳外预先算好的真实坐标，`db|datasets|runs`）拿到真值。"""
+    import conftest
+
+    db, ds, runs = tmp_path / "prod.db", tmp_path / "prod-datasets", tmp_path / "prod-runs"
+    monkeypatch.setenv("VT_PROD_COORDS", f"{db}|{ds}|{runs}")
+    assert conftest.prod_coords() == (db, ds, runs)
+
+
+def test_prod_coords_env_malformed_falls_back_to_config(monkeypatch):
+    """环境变量残缺（少于三段）不炸、不静默用半截坐标：回落配置真值。"""
+    import conftest
+
+    monkeypatch.setenv("VT_PROD_COORDS", "/only/one")
+    coords = conftest.prod_coords()
+    assert len(coords) == 3 and all(Path(c).is_absolute() for c in coords)

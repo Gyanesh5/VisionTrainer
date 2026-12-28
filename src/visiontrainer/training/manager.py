@@ -39,6 +39,8 @@ RUNNING_STATES = {"running", "stopping"}
 
 GPU_SAMPLE_INTERVAL = 8.0  # 秒（spec 5–10s 一档）
 
+STOP_TIMEOUT = 5.0  # stop() 默认 join 超时（秒）：lifespan 关闭告警与默认值同源，不另写魔数
+
 _nvml_state: dict = {"inited": False, "ok": False, "count": 0}
 
 
@@ -321,6 +323,10 @@ class TrainingManager:
         # 同一实例可再次 start()（既有测试契约：同一 app 可多次进出 lifespan）——start 清信号重起线程。
         self._stop = threading.Event()
         self._queue_thread: threading.Thread | None = None
+        # adopter 是一次性线程（跑完 adopt() 即退），但同一实例快速重入 lifespan 时上一个可能
+        # 仍在慢 adopt 中——再起一个会与之并发：两个 adopt() 对同一 running Run 双重 _attach
+        # （双 watchdog、双收割）。持有引用，start() 见其存活即不另起。
+        self._adopter_thread: threading.Thread | None = None
 
     @property
     def stopped(self) -> bool:
@@ -331,11 +337,23 @@ class TrainingManager:
 
     def start(self) -> None:
         if self._queue_thread is not None and self._queue_thread.is_alive():
-            return  # 已在跑：幂等
+            if not self._stop.is_set():
+                return  # 已在跑：幂等
+            # stop() 超时后立即重启：出队线程仍活在慢操作里（check_pool / 快照落盘）。
+            # 不起第二条（否则双线程并发出队）；也不能只 return——`_stop` 仍置位，旧线程
+            # 醒来即退、新线程没起，队列从此永久停摆（假成功重启）。复用活线程并清停机信号，
+            # 它醒来后继续轮询。在途那一单由 _launch_inner 的停机检查点按新信号判定。
+            self._stop.clear()
+            self._started = True
+            return
         self._started = True
         self._stop.clear()
         self.s.runs_dir.mkdir(parents=True, exist_ok=True)
-        threading.Thread(target=self.adopt, daemon=True, name="adopter").start()
+        prev_adopter = self._adopter_thread
+        if prev_adopter is None or not prev_adopter.is_alive():
+            a = threading.Thread(target=self._adopt_and_release, daemon=True, name="adopter")
+            self._adopter_thread = a
+            a.start()
         t = threading.Thread(target=self._queue_loop, daemon=True, name="queue-loop")
         self._queue_thread = t
         t.start()
@@ -344,13 +362,33 @@ class TrainingManager:
             for task_id in [row.id for row in s.query(Task.id).all()]:
                 self._aggregate(s, task_id)
 
-    def stop(self, timeout: float = 5.0) -> None:
-        """停机：唤醒并 join 出队线程。幂等；不杀正在跑的训练子进程（重启后由 adopt 收养）。"""
+    def stop(self, timeout: float = STOP_TIMEOUT) -> bool:
+        """停机：置位唤醒出队线程并 join。返回线程**是否已真实退出**——join 超时返回 False，
+        不冒充已退出；调用方可重复调用核实（幂等）。不杀正在跑的训练子进程（重启后由 adopt 收养）。"""
         self._stop.set()
         t = self._queue_thread
-        if t is not None and t.is_alive() and t is not threading.current_thread():
-            t.join(timeout)
+        if t is None:
+            return True
+        if t is threading.current_thread():  # 从出队线程自身调用（如 WS 回调）：无法 join 自己
+            return False
+        t.join(timeout)
+        if t.is_alive():
+            return False  # 在途出队（check_pool / 快照落盘等慢操作）尚未走到停机检查点
         self._queue_thread = None
+        return True
+
+    def queue_thread_alive(self) -> bool:
+        """出队线程当前是否存活（独立于 `stopped`——后者只表示停机信号已置位）。"""
+        t = self._queue_thread
+        return t is not None and t.is_alive()
+
+    def _adopt_and_release(self) -> None:
+        """adopter 线程体：跑完 adopt() 清引用，供 start() 判断是否可再起。"""
+        try:
+            self.adopt()
+        finally:
+            if self._adopter_thread is threading.current_thread():  # 只清自己，不误清后继者
+                self._adopter_thread = None
 
     def adopt(self) -> None:
         """平台重启后：running/stopping 且 pid 存活 → 重新挂 watchdog 继续监控
@@ -541,6 +579,20 @@ class TrainingManager:
         frozen_srcs = ((entry or {}).get("val_labels") if inputs["form"] == "managed"
                        else inputs.get("val_labels")) or []
         freeze_val_gt(run_dir, frozen_srcs, (entry or {}).get("val_classes"))
+
+        # 停机检查点（紧贴 Popen）：check_pool / 快照落盘等慢操作期间 stop() 可能已置位。
+        # 此时**不启动新进程**，并把上面已落盘的 running/started_at/run_dir 回滚为 queued——
+        # 否则重启后 adopt 会把它当孤儿（pid 空、无产物）误判终态。
+        if self._stop.is_set():
+            with self.Session() as s:
+                run = s.get(Run, run_id)
+                if run is not None and run.status == "running" and run.pid is None:
+                    run.status = "queued"
+                    run.started_at = None
+                    run.run_dir = None
+                    s.commit()
+                    self._aggregate(s, run.task_id)
+            return
 
         log_f = (run_dir / "training.log").open("wb")
         proc = SubprocessHandle([self.s.training_python, self.s.trainer_entry, str(payload_path)], log_f)

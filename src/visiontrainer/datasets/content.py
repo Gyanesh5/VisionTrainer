@@ -8,6 +8,8 @@ design.md:40——「资产持有经完整性核对的内容，保留每次来�
 - **内容身份** = 文件字节 sha256（跨进程稳定；与文件名、出处无关）。
 - **来源（Origin）** = (批次, 路径)——同一身份可有多个来源，逐次保留、按 (batch, path) 幂等登记
   （3.1「中断后重试不重复登记」）。
+- **规划 ≠ 入账**：`decide_imports` 只算身份与来源、不改账；复制完成并校验通过后 `commit` 才登记。
+  `reused` 只认已提交身份——否则规划后复制中断，重试误判「已有」而永不复制。
 - **引用** = (持有者类型, 持有者 id) → 身份；解除一个持有者的引用不影响其他持有者，
   引用归零才返回「可删」——且账面归零不动源文件，删除是调用方的显式动作（2.2 引用保护）。
 
@@ -44,7 +46,7 @@ class Origin:
 
 @dataclass
 class Identity:
-    """导入决策里的一条身份：digest 定位内容；reused 表示账上已有（本次不新写文件）。"""
+    """导入决策里的一条身份：digest 定位内容；reused 表示账上**已提交**（本次不新写文件）。"""
 
     digest: str
     origins: list[Origin]
@@ -66,13 +68,25 @@ class ImportPlan:
 
 
 class ContentLedger:
-    """内容账（纯内存）：digest → 来源集合；digest → 引用集合。线程不安全，由调用方串行化。"""
+    """内容账（纯内存）：digest → 来源集合；digest → 引用集合。线程不安全，由调用方串行化。
+
+    两段式：`decide_imports` 只**规划**（算身份、列来源），不改账；复制完成并校验通过后调用方
+    `commit(plan)` 才登记。否则规划即入账会出现「账上有、盘上无」——复制中断后的重试看到
+    `known()` 为真就误判 reused 不复制，文件永远不落盘（协调者 2026-12-28 复核）。
+    """
 
     def __init__(self) -> None:
         self._origins: dict[str, dict[Origin, None]] = {}
         self._refs: dict[str, set[tuple[str, int]]] = {}
 
     # ---- 来源
+
+    def commit(self, plan: "ImportPlan") -> None:
+        """把一份规划里的身份与来源登记入账（复制已完成的提交点）。同 (digest, batch, path) 幂等。"""
+        for ident in plan.identities:
+            bucket = self._origins.setdefault(ident.digest, {})
+            for origin in ident.origins:
+                bucket[origin] = None
 
     def register(self, digest: str, origin: Origin) -> bool:
         """登记来源；同 (batch, path) 幂等。返回是否新增。"""
@@ -109,9 +123,11 @@ class ContentLedger:
 
 
 def decide_imports(paths: list[Path], *, ledger: ContentLedger, source_batch: str) -> ImportPlan:
-    """一批导入的决策：逐文件算内容身份——读得到进身份（账上已有则 reused），读不到进冲突清单。
+    """一批导入的决策：逐文件算内容身份——读得到进身份（账上已提交则 reused），读不到进冲突清单。
 
-    只做决策不写盘：同批内同内容只产生一个身份（异站同图共用一份）；来源按 (batch, path) 登记。
+    只做决策不写盘、**不改账**：同批内同内容只产生一个身份（异站同图共用一份）；来源按
+    (batch, path) 去重登记进身份（同批重复路径只记一次）。复制完成并校验通过后调用方
+    `ledger.commit(plan)` 入账——reused 只认已提交身份。
     """
     plan = ImportPlan()
     by_digest: dict[str, Identity] = {}
@@ -128,6 +144,6 @@ def decide_imports(paths: list[Path], *, ledger: ContentLedger, source_batch: st
             ident = Identity(digest=digest, origins=[], reused=reused)
             by_digest[digest] = ident
             plan.identities.append(ident)
-        ledger.register(digest, origin)
-        ident.origins.append(origin)
+        if origin not in ident.origins:
+            ident.origins.append(origin)
     return plan
