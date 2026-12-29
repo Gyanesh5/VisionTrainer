@@ -10,6 +10,7 @@ Version 1.4 · 2026-11-03 · v1.0（2026-09-06）由 wayfinder 地图 13 张决�
 浏览器（React SPA 薄层 UI，中文；frontend/ 构建产物由 FastAPI 静态托管）
    │ REST /api/v1（docs/api.md）  WS /ws/events（七事件）
 FastAPI + Runner（同进程；asyncio 单飞队列）──── SQLite（SQLAlchemy 2.0；Alembic 迁移，baseline schema 6）
+   │  /v1 VLP 服务面（推理端只读：发现 + 分发，缺省关闭，ADR 0021）
    │ Popen(start_new_session)                       │
 Trainer 子进程（训练 venv：ultralytics/torch）       matplotlib 渲染管线
    ├─ on_fit_epoch_end callback → WS 推送           （前端曲线 + Agent 双消费端）
@@ -138,6 +139,16 @@ Trainer 子进程（训练 venv：ultralytics/torch）       matplotlib 渲染�
 - **长任务口径**：服务层耗时操作带进度回调（新建/加图/校验 `(phase, cur, total)`；自动修复仅修复写回 + 扫描校验两阶段；错误分析/体检逐张 `(cur, total)`）；无天然进度的操作显示不定时长转圈 + 已耗时。
 - **审查页签异步构建**：审查队列解析（全量标注逐个读状态）放工作线程，页签先渲染骨架行——切换页签不再冻结整页。
 - **结果页对比**：跨任务对比改异步（曾同步阻塞事件循环，全站卡死数秒）。
+
+### 2.9 VLP 训练端接入 [ADR 0021；契约 vrtoolkit vlp/ @ f104c1fa，评审草案未冻结]
+
+VLP（Vision Lifecycle Protocol，视觉生命周期协议）定义推理端与训练端之间两条由消费方发起的只读读取路径；本平台是训练端。契约真相源在 vrtoolkit（本仓 `tests/vlp_contract/` 持逐字副本并锁定提交），本仓不复述协议条款，实然 vs 应然差异登记在 [docs/vlp-deviations.md](vlp-deviations.md)。冻结前本平台不宣称支持 VLP。
+
+- **服务面（推理端 → 训练端）**：`/v1` 独立子应用（`api/vlp.py`），发现 + 分发四个 GET、无写入口、契约错误体，与本机管理面 `/api` 隔离。发布五态（草稿 / 已发布 / 已弃用 / 已撤回 / 已归档）与修订号按契约迁移表；权重与清单不可原位替换（同 release_id 再建 409，恢复分发须新建发布）；仅 published / deprecated 提供模型包，撤回 / 归档后下载 410 但身份、摘要与撤回事实仍可查；`evaluation` / `training_source` 缺失以 null 明示，血缘 `base_model_status` 三值（present / none / unknown）分开表达。
+- **模型包**：`manifest.yaml` + `model.onnx`，清单是运行信息单一来源（无 classes.txt / checksums / 评估文件）。张量 / 预后处理 / 运行要求由导出子进程实测 ONNX 图后写入 `export/result.json`（`training/export_entry.manifest_hints`），平台零 onnx 依赖只转抄；类别映射取运行快照 `format.class_map` 的模型 id 序（ADR 0017），无类别输出不占位。发布前自检（身份 / 声明式边界 / 字节摘要 / 类别映射）任一失败不产生可下载发布。
+- **认证与范围缺省关闭**（VLP §4.3 两项待用户裁决：通道层凭据形式、反向分发身份）：未配置认证器时分发端点一律 401；仅已认证不足以开放分发，分发策略缺失 / 不可用 / 未明确允许一律 403。裁决后只配接点（`vlp.auth.Authenticator`、`vlp.distribution.DistributionPolicy`）。
+- **消费端协议层**（训练端 → 推理端）：`vlp.client`（仅 HTTPS、恒校验服务端证书、凭据形式未决只留注入点、日志不含凭据与查询串）、`vlp.discovery` 协商（身份 → 版本 → 能力，不回退 ALP）、`vlp.sync`（基线 → 增量、先持久化后推进、幂等重放与墓碑、游标失效显式重建并报告缺口、扩大范围先追平再全范围建基线）、`vlp.catalog` / `vlp.assets`（（来源, 观测）身份幂等、裁剪 → 父图含缩放回溯、预测不自动成标签、完整性先于保存、预览不冒充原图）。来源登记 / 本地索引落库 / 资产持有随 `connect-vlp-sources` 2.x 接入资产域。
+- **与旧链路的关系**：ALP 拉包 / 回写 / 签名 URL（§2.6、模型发布票 123）**保留**至对端 VLP 面就绪并交叉验证通过（迁移计划「核实新端可用后停用」）；旧清理入口不作用于 VLP 发布包。持久层 `vlp_releases` / `vlp_release_events`（迁移 b0008_vlp_releases，与 PR #167 的 b0008_projects 汇合时须加前向合并迁移）。配置 `[vlp] instance_id` / `public_base_url`。
 
 ## 3. 数据规格
 
