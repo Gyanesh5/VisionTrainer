@@ -1,0 +1,83 @@
+"""本机来源接入：绑定、失败隔离与重新协商。"""
+
+from datetime import datetime, timezone
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from visiontrainer.main import create_app
+from visiontrainer.vlp.client import VlpClient
+from visiontrainer.vlp.sources import Source
+from vlp_helpers import FakeProducer, vlp_cfg
+
+BASE = "/api/v1/vlp"
+
+
+def source(p, **kwargs):
+    def connect():
+        return VlpClient("https://producer.example", transport=p.transport())
+    return Source(p.instance_id, "trainer-main", {"task-a": {"project1", "project2"}}, connect, **kwargs)
+
+
+def test_manual_sources(tmp_path, datasets_root):
+    a, b = FakeProducer(), FakeProducer(instance_id="site-b")
+    for p in (a, b):
+        p.upsert("same")
+        p.upsert("hidden", task="task-b")
+    sources = [source(a), source(b)]
+    with pytest.raises(ValueError, match="重复"):
+        create_app(cfg=vlp_cfg(tmp_path), vlp_sources=sources * 2)
+    with TestClient(create_app(cfg=vlp_cfg(tmp_path), serve_frontend=False, vlp_sources=sources)) as c:
+        def sync(site):
+            return c.post(BASE + "/sources/sync", params={"instance_id": site})
+
+        def gallery(project):
+            return c.get(BASE + "/observations", params={"visual_task_id": project}).json()["items"]
+
+        assert sync("unknown").status_code == 404
+        assert not a.calls and not b.calls
+        for site in ("site-a", "site-b"):
+            assert sync(site).json()["count"] == 1
+        assert {r["instance_id"] for r in gallery("project1")} == {"site-a", "site-b"}
+        assert gallery("project1") == gallery("project2")
+        assert not gallery("none")
+        a.instance_id = "replaced"
+        assert sync("site-a").json()["status"] == "identity_changed"
+        assert a.calls[-1][0] == "/v1/discovery"
+        assert [r["instance_id"] for r in gallery("project1")] == ["site-b"]
+        b.upsert("next")
+        assert sync("site-b").json()["count"] == 2
+        assert "trainer-main" not in c.get(BASE + "/sources").text
+
+
+def test_expiry_and_version_mismatch_do_not_read():
+    p = FakeProducer()
+    assert source(p, expires_at=datetime.now(timezone.utc)).sync()["status"] == "grant_expired"
+    assert not p.calls
+
+    def reply(request):
+        assert request.url.path == "/v1/discovery"
+        return httpx.Response(200, json={"instance_id": "site-a", "role": "producer", "protocol_versions": ["1.1"],
+                                         "capabilities": {"catalog": {}, "sync": {}, "assets": {}}})
+
+    p.handle = reply
+    assert source(p).sync()["status"] == "version_mismatch"
+
+
+def test_busy_and_offline_are_isolated_from_other_sources():
+    p, q = FakeProducer(), FakeProducer(instance_id="site-b")
+    p.upsert("a")
+    q.upsert("b")
+    first, second = source(p), source(q)
+    assert first.sync()["count"] == 1
+
+    def offline(request):
+        assert first.summary()["status"] == first.sync()["status"] == "syncing"
+        assert first.observations("project1") == []
+        assert second.sync()["count"] == 1
+        raise httpx.ConnectError("offline")
+
+    p.handle = offline
+    assert first.sync()["status"] == "offline"
+    assert len(first.observations("project1")) == 1

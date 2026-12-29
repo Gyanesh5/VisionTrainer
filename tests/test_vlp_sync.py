@@ -419,3 +419,36 @@ def test_feedback_capability_absent_is_not_error():
     server = {**server, "capabilities": {k: v for k, v in server["capabilities"].items() if k != "feedback"}}
     result = discovery.negotiate(registered=None, server=server)
     assert result.ok and "feedback" not in server["capabilities"]  # 未声明反馈：继续浏览，不推断现场无异常
+
+
+def test_object_cursor_replay_and_invalid_bindings():
+    p = FakeProducer()
+    st, c = state(p)
+    st.catch_up(c)
+    nxt = {**st.cursor, "position": "opaque"}
+    for patch in ({"instance_id": "other"}, {"caller": "other"}, {"query": {}}, {"scope": {}}):
+        with pytest.raises(CursorMismatch):
+            st.apply_changes_page({"changes": [], "has_more": True, "next": {**nxt, **patch}})
+    assert st.checkpoint == "opq:seq:0"
+    st.apply_changes_page({"changes": [], "has_more": True, "next": nxt})
+    assert st.cursor == nxt
+    c.sync_changes = lambda *a, **kw: {"changes": [], "has_more": True, "next": nxt}
+    with pytest.raises(SyncError, match="未前进"):
+        st.catch_up(c)
+
+
+def test_narrowing_never_sends_empty_selection_as_whole_site():
+    p = FakeProducer()
+    p.upsert("a")
+    p.upsert("b", task="task-b")
+    st, c = state(p, task_ids=("task-a", "task-b"))
+    st.catch_up(c)
+    del p.tasks["task-b"]
+    st.rebuild_baseline(c, recoverable_from="edge", old_position=st.checkpoint)
+    assert set(st.index) == {"a"} and st.narrowed_out == {"task-b"}
+    assert not st.catch_up(c)
+    p.tasks.clear()
+    with pytest.raises(AccessRevoked):
+        st.rebuild_baseline(c, recoverable_from="edge", old_position=st.checkpoint)
+    assert page_texts(p)[-1] == "/v1/tasks"
+    assert not st.index and st.cache_isolated

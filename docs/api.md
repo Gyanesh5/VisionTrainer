@@ -256,7 +256,19 @@ ADR 0015 Decision 2 后果：部署/发布记录挂 Run 权重是产线账目，
 | GET | `/api/v1/vlp/releases/{release_id}/events` | 修订账本 `{release_id, events:[{revision, from_state, to_state, kind: create|transition|target, reason, actor, created_at}]}` |
 | GET | `/api/v1/vlp/admission-preview?site_id=&kind=&site_ids=&forbidden_site_ids=` | 目标准入预览 `{site_id, decision: allowed|forbidden|not_allowed, reason}`（明确禁止优先于允许） |
 
-配置（`config.toml`，只手改、重启生效，不进 EDITABLE）：`[vlp] instance_id`（独立于地址与显示名的实例标识，整机克隆投用前必须显式配置新值）、`[vlp] public_base_url`（产物 url 前缀，仅 HTTPS）。持久层 `vlp_releases` / `vlp_release_events`（迁移 b0008_vlp_releases）；旧清理入口 `DELETE /api/v1/release-library/{name}` 拒绝 `vlp` 目录（400），`/api/v1/release-library` 不列该目录。消费端（训练端读推理端）协议层在 `visiontrainer.vlp.client` / `sync` / `catalog` / `assets`，尚无 HTTP 端点（来源登记随 connect-vlp-sources 2.x）。
+配置（`config.toml`，只手改、重启生效，不进 EDITABLE）：`[vlp] instance_id`（独立于地址与显示名的实例标识，整机克隆投用前必须显式配置新值）、`[vlp] public_base_url`（产物 url 前缀，仅 HTTPS）。持久层 `vlp_releases` / `vlp_release_events`（迁移 b0008_vlp_releases）；旧清理入口 `DELETE /api/v1/release-library/{name}` 拒绝 `vlp` 目录（400），`/api/v1/release-library` 不列该目录。
+
+**本机来源管理**（仅内存，训练端进程退出即清空）
+
+宿主通过 `create_app(vlp_sources=[Source(instance_id, caller, bindings, connect, expires_at=...)])` 显式登记。类型见 `visiontrainer.vlp.sources`。每个工位独立实例标识，`bindings` 为推理任务 ID 到视觉任务 ID 集合的映射，`connect` 每次构造独立的 HTTPS VlpClient，认证由宿主注入。可指定带时区的授权到期时间。默认空集合，HTTP 不接受地址或凭据。
+
+| 方法 | 路径 | 结果 |
+| --- | --- | --- |
+| GET | `/api/v1/vlp/sources` | `{sources:[摘要]}`，无网络读取 |
+| POST | `/api/v1/vlp/sources/sync?instance_id=…` | 手动核验身份与版本后建基线或追平，返回摘要。未登记 404。来源失败以 200 的 status 表示 |
+| GET | `/api/v1/vlp/observations?visual_task_id=…` | `{items:[{instance_id, observation}]}`，只返回已绑定的本地索引，暂略同步中或已隔离的来源 |
+
+摘要含 `instance_id, status, last_sync, count, gap, excluded_tasks`。同步中仅含实例标识和 `status=syncing`。初始 pending，成功 synced，断网 offline 保留索引。identity_changed、version_mismatch、grant_expired、invalid_response 或协议拒绝码隔离索引。last_sync 为最近成功 UTC 时间，gap 提示重建缺口，excluded_tasks 为撤权后排除的任务。
 
 ## WebSocket
 

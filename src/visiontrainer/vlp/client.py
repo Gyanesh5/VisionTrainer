@@ -18,7 +18,9 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
+import ssl
 from dataclasses import dataclass
 from urllib.parse import urlparse
 from typing import Any, Callable, Iterable
@@ -114,7 +116,8 @@ class VlpClient:
         self.verify: bool | str = ca_file if ca_file else True
         self._client = httpx.Client(
             base_url=self.base_url, timeout=timeout, auth=auth, follow_redirects=False,
-            verify=self.verify, transport=transport,
+            verify=ssl.create_default_context(cafile=ca_file) if ca_file and transport is None else True,
+            transport=transport,
         )
 
     # ---------------------------------------------------------------- 生命周期
@@ -267,10 +270,14 @@ class VlpClient:
         return self._json("GET", f"{PREFIX}/sync/baseline", params=params)
 
     def sync_changes(self, cursor: dict[str, Any], *, page_size: int | None = None) -> dict[str, Any]:
-        """``GET /v1/sync/changes``：从游标位置读变化页；游标失效 → ``VlpError(cursor_invalid)``。"""
+        """``GET /v1/sync/changes``：从游标位置读变化页；游标失效 → ``VlpError(cursor_invalid)``。
+
+        游标按 ``cursor=<URL 编码 JSON>`` **原样**回传（服务方签发的对象不改写、不重组）。契约把该参数
+        标为 deepObject，但对嵌套对象（scope / query）的展开方式未定义；推理端实现（VisionMonitor 89e11a8）
+        推荐扁平 JSON 并兼容一层展开——跨应用实测以此为准，登记于 docs/vlp-deviations.md C7。
+        """
         if not isinstance(cursor, dict) or not cursor.get("position"):
             raise VlpConfigError("游标须为服务方签发的对象且含 position")
-        params: list[tuple[str, str]] = []
-        _deep_object("cursor", cursor, params)
+        params: list[tuple[str, str]] = [("cursor", json.dumps(cursor, ensure_ascii=False, separators=(",", ":")))]
         params += self._page_size(page_size)
         return self._json("GET", f"{PREFIX}/sync/changes", params=params)
