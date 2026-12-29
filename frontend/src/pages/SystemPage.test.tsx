@@ -10,6 +10,7 @@ vi.mock("../api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../api/client")>();
   return {
     ...actual,
+    vlpApi: { ...actual.vlpApi, list: async () => ({sources: []}) },
     api: {
       ...actual.api,
       getSelfcheck: vi.fn(),
