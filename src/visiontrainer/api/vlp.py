@@ -58,6 +58,7 @@ def create_vlp_app(*, manager, cfg: dict, authenticator: Authenticator | None = 
         rid = _request_id(request)
         response = await call_next(request)
         response.headers["X-Request-Id"] = rid
+        response.headers["X-VLP-Request-Id"] = rid  # 与推理端实现同名的追踪头；契约只规定响应体 request_id
         return response
 
     @app.exception_handler(VlpError)

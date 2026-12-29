@@ -59,6 +59,8 @@ class CursorMismatch(SyncError):
 class Reader(Protocol):
     """读取接口（``VlpClient`` 满足；测试用替身推理端）。只读，无写入口。"""
 
+    def list_tasks(self) -> list[dict[str, Any]]: ...
+
     def sync_baseline(self, *, task_ids: list[str] | None = None, position: str | None = None,
                       page_size: int | None = None) -> dict[str, Any]: ...
 
@@ -94,6 +96,7 @@ class SyncState:
     _seq_of: dict[str, int] = field(default_factory=dict)  # observation_id → 已应用的最新到达序号
     _tombstones: dict[str, int] = field(default_factory=dict)  # observation_id → 删除 / 移出的到达序号
     last_gap: tuple[str | None, str] | None = None  # 最近一次重建的缺口（旧位置, 可恢复边界），供界面提示
+    narrowed_out: set[str] = field(default_factory=set)  # 授权收窄后不再可读的任务（本地配置未改，索引已移除其记录）
 
     # ---- 游标与范围
 
@@ -106,13 +109,25 @@ class SyncState:
             raise SyncError("bad_request", "尚无游标：须先建立基线")
         return self.cursor
 
-    def _check_cursor_binding(self, cursor: dict[str, Any]) -> None:
+    def _check_cursor_binding(self, cursor: dict[str, Any], tasks: set[str] | None = None) -> None:
         """消费方侧的绑定核对：游标签发的来源与查询须与本连接一致（服务方仍会再核一遍，§4.2）。"""
         if cursor.get("instance_id") != self.instance_id:
             raise CursorMismatch("游标签发的来源实例与本连接不一致，MUST NOT 跨来源沿用")
-        q = (cursor.get("query") or {}).get("task_ids")
-        if q is not None and set(q) != self.task_ids:
+        if cursor.get("caller") != self.caller:
+            raise CursorMismatch("游标签发对象与本连接不一致")
+        tasks = self.task_ids - self.narrowed_out if tasks is None else tasks
+        scope, query = cursor.get("scope"), cursor.get("query")
+        if not isinstance(scope, dict) or scope.get("site_id") != self.instance_id:
+            raise CursorMismatch("游标授权来源不匹配")
+        if scope.get("kind") != "site_all_tasks" and not (
+            scope.get("kind") == "task_list" and isinstance(scope.get("task_ids"), list)
+            and tasks.issubset(scope["task_ids"])
+        ):
+            raise CursorMismatch("游标授权未覆盖同步范围")
+        if not isinstance(query, dict) or set(query.get("task_ids") or ()) != tasks:
             raise CursorMismatch("游标查询条件与当前同步范围不一致，须为新增范围建立基线")
+        if not isinstance(cursor.get("position"), str) or not cursor["position"]:
+            raise CursorMismatch("游标位置不可用")
 
     # ---- 基线
 
@@ -123,7 +138,7 @@ class SyncState:
             # 首页携带本轮快照对应的增量起点；逐页同值，取其一即可
             self.cursor = dict(change_start)
         for o in page.get("items") or ():
-            if o.get("task_id") not in self.task_ids:
+            if o.get("task_id") not in (self.task_ids - self.narrowed_out):
                 continue
             self._put(o, seq=-1)  # 基线条目视作最早：任何增量变化都能覆盖它
 
@@ -133,7 +148,15 @@ class SyncState:
         """应用一页变化。``persist=False`` 表示调用方尚未持久化——不推进检查点（§8.2）。"""
         if not isinstance(page, dict) or not isinstance(page.get("changes"), list):
             raise SyncError("bad_request", "变化页缺 changes 数组")
-        last_seq: int | None = None
+        nxt = page.get("next")
+        if isinstance(nxt, dict):
+            self._check_cursor_binding(nxt)
+            if self.cursor and nxt["scope"] != self.cursor["scope"]:
+                raise CursorMismatch("翻页期间游标授权发生变化")
+        elif nxt is not None and (not isinstance(nxt, str) or not nxt):
+            raise SyncError("bad_request", "变化页 next 非法")
+        if page.get("has_more") is not (nxt is not None):
+            raise SyncError("bad_request", "变化页 next 与 has_more 不一致")
         for c in page["changes"]:
             seq = c.get("seq")
             if not isinstance(seq, int) or seq < 0:
@@ -154,7 +177,7 @@ class SyncState:
                 obs = c.get("observation")
                 if not isinstance(obs, dict):
                     raise SyncError("bad_request", "upsert / resource_expired 缺 observation")
-                if obs.get("task_id") not in self.task_ids:
+                if obs.get("task_id") not in (self.task_ids - self.narrowed_out):
                     continue
                 self._put(obs, seq=seq)
             elif op == OP_FEEDBACK:
@@ -164,10 +187,12 @@ class SyncState:
                 self._put_feedback(fb)
             else:
                 raise SyncError("bad_request", f"未知变化操作：{op!r}")
-            last_seq = seq if last_seq is None else max(last_seq, seq)
-        nxt = page.get("next")
-        if persist and isinstance(nxt, str) and nxt and self.cursor is not None:
-            self.cursor = {**self.cursor, "position": nxt}
+        if persist and self.cursor is not None:
+            if isinstance(nxt, dict) and nxt.get("position"):
+                # 服务方在 next 里直接给整只新游标（推理端实现口径）：原样接管，不重组
+                self.cursor = dict(nxt)
+            elif isinstance(nxt, str) and nxt:
+                self.cursor = {**self.cursor, "position": nxt}
         # next=null 即已追平（契约 changes.schema.json）。终页不携带位置，而 position 编码为讨论稿、
         # 消费方 MUST 当不透明串，故检查点停在本页起点、下次重读（幂等，§8.2）。登记于
         # docs/vlp-deviations.md：建议契约在追平页携带当前位置。
@@ -190,7 +215,7 @@ class SyncState:
         fid = fb.get("feedback_id")
         if not fid or not isinstance(fb.get("revision"), int):
             raise SyncError("bad_request", "反馈缺 feedback_id 或 revision")
-        if fb.get("task_id") not in self.task_ids:
+        if fb.get("task_id") not in (self.task_ids - self.narrowed_out):
             self.rejected_feedback.append((fid, "task_mismatch"))
             return
         oid = fb.get("observation_id")
@@ -211,6 +236,7 @@ class SyncState:
             raise AccessRevoked()
         pages = self._read_baseline_pages(reader, sorted(task_ids), page_size=page_size)
         self.task_ids = set(task_ids)
+        self.narrowed_out.clear()
         self.index.clear()
         self._seq_of.clear()
         self._tombstones.clear()
@@ -229,15 +255,20 @@ class SyncState:
         覆盖全部任务，后续增量读取才不会因「游标查询与当前范围不一致」被拒。
         """
         pages: list[dict[str, Any]] = []
+        seen = set()
         position: str | None = None
         while True:
             page = reader.sync_baseline(task_ids=list(tasks), position=position, page_size=page_size)
-            if "change_start" not in page:
+            if not isinstance(page.get("change_start"), dict):
                 raise SyncError("bad_request", "基线页缺 change_start（§8.1）")
+            self._check_cursor_binding(page["change_start"], set(tasks))
             pages.append(page)
             position = page.get("next")
             if position is None:
                 return pages
+            if not isinstance(position, str) or not position or position in seen:
+                raise SyncError("bad_request", "基线分页位置未前进")
+            seen.add(position)
 
     def catch_up(self, reader: Reader, *, page_size: int | None = None, persist: bool = True) -> bool:
         """从检查点追到最新。返回是否出现缺口（出现即已重建）。
@@ -272,22 +303,49 @@ class SyncState:
             raise
 
     def _drain(self, reader: Reader, *, page_size: int | None, persist: bool) -> bool:
-        """从检查点逐页读到追平。返回 False（无缺口）；游标失效原样上抛由调用方处置。"""
+        """从检查点逐页读到追平。返回 False（无缺口）；游标失效原样上抛由调用方处置。
+
+        终页 ``next=null`` 即追平；非终页 ``next`` 可能是位置串（只换 position）或整只游标（原样接管）。
+        """
+        seen = {self.checkpoint}
         while True:
             page = reader.sync_changes(self.cursor, page_size=page_size)
             self.apply_changes_page(page, persist=persist)
             if not page.get("has_more") or page.get("next") is None:
                 return False
+            if not persist:
+                raise SyncError("bad_request", "未持久化时无法继续翻页")
+            if self.checkpoint in seen:
+                raise SyncError("bad_request", "变化页 next 未前进")
+            seen.add(self.checkpoint)
+
+    def visible_tasks(self, reader: Reader) -> set[str]:
+        """调用方当前可读的任务 ∩ 本地同步范围。授权收窄后范围外任务不得再读（§4.2「撤权语义」），
+        其记录从索引移除、本地配置不动（再授权后可重建回来）。"""
+        visible = {t.get("task_id") for t in reader.list_tasks()}
+        dropped = self.task_ids - visible
+        if dropped:
+            for oid in [o for o, rec in self.index.items() if rec.get("task_id") in dropped]:
+                self.index.pop(oid, None)
+                self._seq_of.pop(oid, None)
+            self.pending_downloads.clear()
+            self.feedback = {k: v for k, v in self.feedback.items() if v["task_id"] not in dropped}
+        self.narrowed_out = dropped
+        if not self.task_ids & visible:
+            self.on_revoked()
+            raise AccessRevoked()
+        return self.task_ids & visible
 
     def rebuild_baseline(self, reader: Reader, *, recoverable_from: str, old_position: str | None,
                          page_size: int | None = None, persist: bool = True) -> GapReport:
         """游标失效后重建当前可见目录，并报告缺口（§8.4）。
 
         重建是**替换**而非叠加：以服务端当前可见目录全量重建索引、序号表与墓碑表；全部页读完才替换。
+        范围取「调用方当前可读 ∩ 本地范围」——授权收窄正是游标失效的常见原因，仍按旧范围重建会被拒。
         检查点落在基线页自带的 ``change_start``（其后到达的变化经增量重读获得）；若该起点早于可恢复
         边界（快照起点已被挤出保留期），退到 ``recoverable_from``。缺口始终如实报告。
         """
-        pages = self._read_baseline_pages(reader, sorted(self.task_ids), page_size=page_size)
+        pages = self._read_baseline_pages(reader, sorted(self.visible_tasks(reader)), page_size=page_size)
         old_index, old_seq, old_tomb = self.index, self._seq_of, self._tombstones
         self.index, self._seq_of, self._tombstones = {}, {}, {}
         self.cursor = None
@@ -322,7 +380,7 @@ class SyncState:
         if self.cursor is not None:
             self.catch_up(reader, page_size=page_size, persist=persist)
         target = self.task_ids | added
-        pages = self._read_baseline_pages(reader, sorted(target), page_size=page_size)
+        pages = self._read_baseline_pages(reader, sorted(target - self.narrowed_out), page_size=page_size)
         self.task_ids = set(target)  # 全部页到手后才发布范围
         for page in pages:
             self.apply_baseline_page(page)  # 幂等：旧任务条目已是更新状态则不倒退（seq=-1 最低）

@@ -23,6 +23,8 @@
 | C4 | `manifest.schema.json` task.kind | 枚举无 obb（旋转框检测） | obb 导出归入 `detection`（`export_entry._VLP_TASK_KIND`） |
 | C5 | `distribution.yaml` 410 | 「已撤回 / 已归档不再分发」用 410，但 `code` 枚举无「withdrawn」 | 410 以 `expired` 承载（与「不再分发」最接近的公共码） |
 | C6 | 示例元数据 | `examples/catalog/feedback_payload_*.negative.json` 的 `$polarity` 为 positive、`$case` 沿用正例名；文件名与 vrtoolkit 测试表才是权威 | 本仓测试按 vrtoolkit `EXAMPLE_CASES` 表逐条对账（`tests/test_vlp_contract_pin.py`），不读 `$polarity` |
+| C7 | 增量游标传参 | OpenAPI deepObject 未定义嵌套对象的展开；VisionMonitor 89e11a8、a3684a9 接受 URL 编码 JSON | 按这两个版本支持的 `cursor=<JSON>` 原样回传，不改写嵌套字段。待上游统一编码 |
+| C8 | changes.next | f104c1fa 只允许位置串或 null；上述两版 VisionMonitor 的非终页给完整游标 | 接收前校验实例、调用方、授权与任务查询，检查分页是否前进；保留位置串兼容。对象形状未通过该 Schema，需上游裁决 |
 
 ## 实现偏差与保留项
 

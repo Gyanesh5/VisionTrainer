@@ -337,11 +337,7 @@ class FakeProducer:
                                            "scope": {"kind": "task_list", "site_id": self.instance_id, "task_ids": sorted(tasks)},
                                            "query": {"task_ids": sorted(tasks)}, "position": f"opq:seq:{cut}"}})
         if path == "/v1/sync/changes":
-            cursor = {"instance_id": (q.get("cursor[instance_id]") or [""])[0], "caller": (q.get("cursor[caller]") or [""])[0],
-                      "position": (q.get("cursor[position]") or [""])[0],
-                      "query": {"task_ids": q.get("cursor[query][task_ids]", [])},
-                      "scope": {"kind": (q.get("cursor[scope][kind]") or [""])[0], "site_id": (q.get("cursor[scope][site_id]") or [""])[0],
-                                "task_ids": q.get("cursor[scope][task_ids]", [])}}
+            cursor = json.loads(q["cursor"][0])
             bad = self._cursor_check(cursor, caller)
             if bad:
                 return json_({**bad, "retryable": False}, 409)
