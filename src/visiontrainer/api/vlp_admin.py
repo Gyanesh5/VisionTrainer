@@ -155,3 +155,22 @@ def admission_preview(site_id: str, kind: str, site_ids: Annotated[list[str] | N
     target = dist.validate_target({"kind": kind, "site_ids": site_ids or [], "forbidden_site_ids": forbidden_site_ids or []})
     decision, reason = dist.admit(target, site_id)
     return {"site_id": site_id, "decision": decision, "reason": reason}
+
+
+@router.get("/sources")
+def list_sources(request: Request):
+    return {"sources": [s.summary() for s in request.app.state.vlp_sources.values()]}
+
+
+@router.post("/sources/sync")
+def sync_source(request: Request, instance_id: str):
+    source = request.app.state.vlp_sources.get(instance_id)
+    if source is None:
+        raise HTTPException(404, detail={"error": {"code": "not_found", "message": "未登记来源", "detail": {}}})
+    return source.sync()
+
+
+@router.get("/observations")
+def local_observations(request: Request, visual_task_id: str):
+    return {"items": [item for source in request.app.state.vlp_sources.values()
+                      for item in source.observations(visual_task_id)]}

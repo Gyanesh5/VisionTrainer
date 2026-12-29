@@ -34,10 +34,11 @@ from visiontrainer.vlp.client import VlpClient, VlpConfigError, VlpTransportErro
 from visiontrainer.vlp.discovery import negotiate, validate_discovery
 from visiontrainer.vlp.errors import VlpError
 from visiontrainer.vlp.sync import SyncState
+from visiontrainer.vlp.sources import Source
 from vlp_helpers import assert_contract
 
 INITIAL = "89e11a8772e02d2ea990b2e5a9008b0fbb734bd6"
-PERSISTENT = "a3684a997624ebfa94663e417035f8d1f6dc2adc"
+PERSISTENT = "334a28c3f8ffa242d244021bbbd1e1735d76dc3a"
 VM_COMMIT = os.environ.get("VLP_VM_COMMIT", PERSISTENT)
 VT_COMMIT_FILE = Path(__file__).parent / "vlp_contract" / "PIN.json"
 _CANDIDATES = [os.environ.get("VLP_VISIONMONITOR_PATH", "")]
@@ -217,6 +218,27 @@ def test_trainer_consumes_real_vision_monitor_over_https(tmp_path, record_proper
         evidence["steps"]["1-discovery"] = {"instance_id": server["instance_id"], "capabilities": server["capabilities"],
                                             "outcome": result.outcome, "consumer_behavior": result.consumer_behavior}
 
+        # 独立信任根、独立工位根，故意复用任务、观测和资源标识。
+        other_dir = tmp_path / "other"
+        other_dir.mkdir()
+        other_certs = _make_certs(other_dir)
+        other = Producer(other_dir, tree, vm_py, other_certs, "other", site="site-test-0002")
+        request.addfinalizer(other.stop)
+        other.start()
+        mappings = {TASK_A: {"project1", "project2"}}
+        first = Source(SITE, "trainer-main", mappings, lambda: producer.client(ca_file=ca_pem, headers=CALLER_ALL))
+        second = Source(other.site, "trainer-main", mappings,
+                        lambda: other.client(ca_file=str(other_certs[0]), headers=CALLER_ALL))
+        assert first.sync()["count"] == second.sync()["count"] == 7
+        rows = first.observations("project1") + second.observations("project1")
+        assert len({r["observation"]["observation_id"] for r in rows}) == 7
+        assert len({(r["instance_id"], r["observation"]["observation_id"]) for r in rows}) == 14
+        assert first.observations("project1") == first.observations("project2")
+        other.stop()
+        assert second.sync()["status"] == "offline"
+        assert first.sync()["status"] == "synced"
+        evidence["steps"]["dual"] = {"unique_local": len(rows), "unique_remote_ids": 7,
+                                      "offline": other.site, "synced": SITE}
         # ---- 步骤 2：目录 + 基线（翻完所有页，唯一观测数 == observation_total）
         tasks = c.list_tasks()
         assert {t["task_id"] for t in tasks} == {TASK_A, TASK_B}
