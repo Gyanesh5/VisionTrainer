@@ -1,0 +1,60 @@
+{
+  "$case": "observation_no_detection",
+  "$spec": "VLP v1.0 §6.4 / §10.1",
+  "$polarity": "positive",
+  "$summary": "成功零检出：outputs 为空数组（明确为空），图片可读，不自动认定为负样本",
+  "observation_id": "obs-observation_no_detection",
+  "task_id": "task-a",
+  "run_id": "run-0001",
+  "frame_no": 7,
+  "captured_at": "2026-12-28T08:00:00+08:00",
+  "context": {
+    "model_version_id": "mv-defect-v3",
+    "classes": [
+      "ok",
+      "defect"
+    ],
+    "task_config_version": "cfg-7"
+  },
+  "resources": [
+    {
+      "resource_id": "res-0001-observation_no_detection",
+      "task_id": "task-a",
+      "observation_id": "obs-0001",
+      "capture_id": "cap-1",
+      "kind": "full",
+      "status": "available",
+      "width": 2448,
+      "height": 2048,
+      "format": "image/jpeg",
+      "size_bytes": 812345,
+      "sha256": "6d1a7b30ed51b5e35272ec918a89d220b018cfec7455ef403cf6423f41eb02c9",
+      "version": "v1"
+    }
+  ],
+  "captures": [
+    {
+      "capture_id": "cap-1",
+      "input_resource_ids": [
+        "res-0001-observation_no_detection"
+      ],
+      "predictions": [
+        {
+          "prediction_id": "pred-observation_no_detection",
+          "observation_id": "obs-0001",
+          "capture_id": "cap-1",
+          "model_version_id": "mv-defect-v3",
+          "status": "no_detection",
+          "outputs": [],
+          "input_resource_id": "res-0001-observation_no_detection",
+          "written_at": "2026-12-28T08:00:00.500+08:00"
+        }
+      ]
+    }
+  ],
+  "per_capture": "recorded",
+  "final_decision": {
+    "outcome": "ok",
+    "decided_at": "2026-12-28T08:00:00.900+08:00"
+  }
+}

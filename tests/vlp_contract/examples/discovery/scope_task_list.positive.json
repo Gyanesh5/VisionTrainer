@@ -1,0 +1,5 @@
+{
+  "kind": "task_list",
+  "site_id": "site-a",
+  "task_ids": ["task-a", "task-c"]
+}

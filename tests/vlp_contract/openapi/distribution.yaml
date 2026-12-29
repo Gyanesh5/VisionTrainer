@@ -1,0 +1,212 @@
+openapi: 3.1.0
+info:
+  title: VLP 分发（distribution）机读契约
+  version: 1.0.0-draft
+  description: |
+    VLP v1.0 **评审草案**的分发能力机读定义（introduce-vlp 任务 5.x；spec §9、§10.3、§10.4）。
+    尚未冻结（spec §11.2）：标识、端点与编码均为讨论稿，实现仓 MUST NOT 据此宣称支持 VLP。
+
+    纪律：字段名以 vlp/spec.md 为准；正文与本文冲突时先修正文再改本文，本文 MUST NOT 私自扩义。
+
+    语义要点（正文权威）：
+    - 发布清单与详情分别标识模型族、模型、模型版本、发布与各产物；评估摘要、训练来源与
+      完整血缘经详情提供，缺失 MUST 明确标示（§9.1 / §9.5）。
+    - 同一模型有多个仍可下载的发布时，详情与下载 MUST 指向选定版本，不因新发布而漂移（§9.1）。
+    - 浏览清单与详情 MUST NOT 触发下载或改变推理端生产任务指向（§9.1）。
+    - 仅 published / deprecated 状态提供模型包；draft 不对外可见；withdrawn / archived 不再返回
+      权重地址，但获授权的调用方仍 MUST 能查询身份、摘要、状态与撤回事实（§10.3）。
+    - 推理端 MUST 拒绝登记身份不符、校验失败或声明需执行脚本的包，MUST NOT 覆盖已有模型（§9.3）。
+    - 推理端 MUST 分离候选登记、本地验证、生产切换；协议 MUST NOT 下发切换指令（§9.4）。
+      本文件因此**没有**任何切换 / 启用端点。
+    - 模型包为声明式：`manifest.yaml` + 至少一个权重文件，无脚本、无依赖安装（§9.2）。
+    - 传输保护（§4.3 已关闭）：所有连接 HTTPS 并校验服务端身份；证书由部署工具管理（§4.4）。
+    - 认证交换格式（§4.3 凭据形式）**未决**：见下方 `x-auth-exchange`。本文件故意不含
+      `securitySchemes` 与 `security`——未决的方案 MUST NOT 伪装成合法 Security Scheme Object
+      （OAS 3.1 要求该对象必有 `type`），也不得因省略而放行匿名访问；实现 MUST 在裁决前
+      拒绝未经认证的数据请求。
+    - **反向分发身份未决**：推理端 → 训练端的反向分发（如回传设备产物）在本版无端点，
+      其身份与授权模型见 `x-reverse-distribution`。本文件只定义训练端 → 推理端方向。
+    - 校验：`pytest tests/vlp -q -k openapi`（结构 lint + OAS 3.1 结构规则子集，见 openapi/README）。
+  x-auth-exchange:
+    status: unresolved
+    decided-by: 人工裁决（spec §4.3「通道层凭据形式」）
+    candidates: [pre-shared-token, password-for-session-token, mutual-tls, hmac-signed-url]
+    recommendation: 见 openspec/changes/introduce-vlp/design.md 决策 7（不构成裁决）
+    product-boundary: 训练平台连接配置输入工位 IP 与自定义密码（界面）；VisionMonitor 本地设置修改 / 重置；首版无集中账号系统。
+    note: 界面密码不等于线上鉴权格式。裁决前 securitySchemes 与 security 故意缺省；实现 MUST NOT 据此放行匿名请求。
+  x-reverse-distribution:
+    status: unresolved
+    decided-by: 人工裁决（反向分发的身份与授权模型）
+    scope: 推理端向训练端回传设备产物 / 验证结果的方向。
+    current: 本版无端点；不登记任何身份。裁决前实现 MUST NOT 开放反向写入。
+    note: 与 §4.3 凭据形式一并裁决；未决项 MUST NOT 以占位 Security Scheme 表达。
+servers:
+  - url: "https://{host}"
+    description: 训练端基址。仅 HTTPS；主机名或 IP 由连接配置给出。
+    variables:
+      host:
+        default: "vlp.invalid"
+        description: 训练端主机名或 IP（参照实现：训练平台地址）
+    x-tls-server-identity:
+      verify: true
+      description: |
+        消费方 MUST 校验服务端证书（主机名/IP 匹配 + 信任链）。信任根由部署工具下发（§4.4）；
+        不得以关闭校验或接受任意证书替代。校验失败按连接失败处理，MUST NOT 降级为明文。
+tags:
+  - name: 分发
+paths:
+  /v1/releases:
+    get:
+      tags: [分发]
+      operationId: listReleases
+      summary: 浏览发布清单
+      description: |
+        发布清单（spec §9.1）。浏览 MUST NOT 触发下载或改变推理端生产任务指向。
+        草稿不对外可见（§10.3），故不出现在清单中。获授权的调用方可按模型族 / 模型 / 版本筛选。
+      parameters:
+        - name: model_family_id
+          in: query
+          required: false
+          schema:
+            $ref: "./../schemas/release.schema.json#/$defs/id"
+        - name: model_version_id
+          in: query
+          required: false
+          schema:
+            $ref: "./../schemas/release.schema.json#/$defs/id"
+      responses:
+        "200":
+          $ref: "#/components/responses/ReleaseList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "./common.yaml#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/releases/{release_id}:
+    get:
+      tags: [分发]
+      operationId: getRelease
+      summary: 发布详情
+      description: |
+        发布详情（spec §9.1 / §9.5）。评估摘要、训练来源与完整血缘经详情提供，缺失 MUST 明确标示
+        （`evaluation` / `training_source` 为 null，而非省略键）。同一模型多次发布各有独立 release_id，
+        详情 MUST 指向选定版本，不因新发布而漂移。
+        已撤回 / 已归档的发布仍可查（身份、摘要、状态、撤回事实），但响应中不含下载地址（§10.3）。
+      parameters:
+        - $ref: "#/components/parameters/ReleaseId"
+      responses:
+        "200":
+          $ref: "#/components/responses/Release"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "./common.yaml#/components/responses/Forbidden"
+        "404":
+          $ref: "./common.yaml#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/releases/{release_id}/artifacts/{artifact_id}:
+    get:
+      tags: [分发]
+      operationId: downloadArtifact
+      summary: 下载发布产物（权重或清单）
+      description: |
+        按产物标识下载不可变字节（spec §9.5）。仅 published / deprecated 状态提供；已撤回或已归档
+        的发布 MUST NOT 再返回权重（§10.3）：以 410 报告，响应体仍可查身份与撤回事实。
+        下载 MUST NOT 改变推理端生产任务指向：登记候选、本地验证与生产切换由推理端分离执行（§9.4）。
+        下载后推理端 MUST 校验包身份与摘要，拒绝身份不符或校验失败的包（§9.3）。
+      parameters:
+        - $ref: "#/components/parameters/ReleaseId"
+        - $ref: "#/components/parameters/ArtifactId"
+      responses:
+        "200":
+          $ref: "#/components/responses/ArtifactBytes"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "./common.yaml#/components/responses/Forbidden"
+        "404":
+          $ref: "./common.yaml#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/NoLongerDistributed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+components:
+  parameters:
+    ReleaseId:
+      name: release_id
+      in: path
+      required: true
+      schema:
+        $ref: "./../schemas/release.schema.json#/$defs/id"
+    ArtifactId:
+      name: artifact_id
+      in: path
+      required: true
+      schema:
+        $ref: "./../schemas/release.schema.json#/$defs/id"
+  responses:
+    ReleaseList:
+      description: 发布清单（spec §9.1）
+      content:
+        application/json:
+          schema:
+            type: array
+            items:
+              $ref: "./../schemas/release.schema.json"
+    Release:
+      description: 发布详情（spec §9.1 / §9.5）
+      content:
+        application/json:
+          schema:
+            $ref: "./../schemas/release.schema.json"
+    ArtifactBytes:
+      description: 产物不可变字节；清单为 YAML，权重为二进制（spec §9.2 / §9.5）
+      content:
+        application/yaml:
+          schema:
+            $ref: "./../schemas/manifest.schema.json"
+        application/octet-stream:
+          schema:
+            type: string
+            format: binary
+    NoLongerDistributed:
+      description: 已撤回或已归档，不再分发权重；身份、摘要与撤回事实仍可经详情查询（spec §10.3）
+      content:
+        application/json:
+          schema:
+            $ref: "./../schemas/error.schema.json"
+    Error:
+      description: 公共错误（spec §4.2）
+      content:
+        application/json:
+          schema:
+            $ref: "./../schemas/error.schema.json"
+    Unauthorized:
+      description: 凭据缺失或无效（code=unauthorized）；具体凭据形式随 spec §4.3 裁决确定
+      content:
+        application/json:
+          schema:
+            $ref: "./../schemas/error.schema.json"
+    RateLimited:
+      description: 过载可重试（code=rate_limited）
+      content:
+        application/json:
+          schema:
+            $ref: "./../schemas/error.schema.json"
+    Unavailable:
+      description: 服务暂不可用；不构成身份变化或撤权判定
+      content:
+        application/json:
+          schema:
+            $ref: "./../schemas/error.schema.json"
+  schemas:
+    ReleaseState:
+      $ref: "./../schemas/release.schema.json#/$defs/state"

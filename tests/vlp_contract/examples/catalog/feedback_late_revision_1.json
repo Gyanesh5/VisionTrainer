@@ -1,0 +1,18 @@
+{
+  "$case": "feedback_late_revision_1",
+  "$spec": "VLP v1.0 §6.5 / §8.5",
+  "$polarity": "positive",
+  "$summary": "迟到反馈：观测 08:00:00 采集，反馈 08:00:05 发生、08:00:09 写入；不改预测",
+  "feedback_id": "fb-0001",
+  "observation_id": "obs-0001",
+  "task_id": "task-a",
+  "producer": "plc-station-3",
+  "type": "grasp_failed",
+  "revision": 1,
+  "state": "active",
+  "occurred_at": "2026-12-28T08:00:05+08:00",
+  "recorded_at": "2026-12-28T08:00:09+08:00",
+  "payload": {
+    "station": "3"
+  }
+}

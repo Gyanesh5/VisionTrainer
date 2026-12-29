@@ -1,0 +1,173 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://albert-robotics.github.io/vrtoolkit/vlp/schemas/prediction.schema.json",
+  "title": "VLP 预测",
+  "description": "VLP v1.0 评审草案的预测结构（spec §2.2「预测」、§6.4、§10.1）。某模型版本对某输入资源的一次推理输出。四种状态 MUST 可区分：未执行（not_run）、执行失败（failed）、成功零检出（no_detection）、待同步（pending）。任一状态下图片 MUST 可无预测标签读取；成功零检出 MUST NOT 被自动认定为人工确认的负样本。预测 MUST 关联实际输入资源与模型版本。轮次聚合的最终判定 MUST NOT 冒充任一拍的预测。字段名以 vlp/spec.md 为准；正文与本文件冲突时先修正文。",
+  "type": "object",
+  "required": ["prediction_id", "observation_id", "model_version_id", "status"],
+  "properties": {
+    "prediction_id": {
+      "$ref": "#/$defs/id",
+      "description": "来源内稳定的预测标识。观测没有逐拍预测留痕时，观测的 predictions 数组不含该条并以 missing 标记说明（spec §10.1 历史记录缺失），MUST NOT 伪造本对象。"
+    },
+    "observation_id": {
+      "$ref": "#/$defs/id",
+      "description": "所解释的观测（spec §2.2）。"
+    },
+    "capture_id": {
+      "$ref": "#/$defs/id",
+      "description": "产生该预测的采集（spec §2.2「采集」）。多拍时每拍各有自己的预测。"
+    },
+    "input_resource_id": {
+      "$ref": "#/$defs/id",
+      "description": "实际输入资源标识（spec §6.4：预测 MUST 关联实际输入资源）。status=not_run 时缺省。"
+    },
+    "model_version_id": {
+      "$ref": "#/$defs/id",
+      "description": "产生该预测的模型版本（spec §6.4、§2.2「模型版本」）。"
+    },
+    "status": {
+      "$ref": "#/$defs/status",
+      "description": "预测状态（spec §10.1 四态）。"
+    },
+    "outputs": {
+      "type": "array",
+      "description": "模型原始输出（类别索引、分数、坐标）。status=no_detection 时为空数组（明确为空）；未执行 / 执行失败 / 待同步时 MUST 省略本字段（缺失 ≠ 明确为空）。"
+    },
+    "coordinate_frame": {
+      "$ref": "#/$defs/coordinate_frame",
+      "description": "outputs 坐标的基准（spec §10.2：坐标 MUST 声明原点、轴向、单位与所属资源）。outputs 存在且非空时必带。"
+    },
+    "failure_reason": {
+      "type": "string",
+      "description": "status=failed 时的失败原因（不含地址或凭据）；其他状态 MUST 省略。"
+    },
+    "written_at": {
+      "$ref": "#/$defs/timestamp",
+      "description": "预测写入留痕的时间（spec §10.2：与采集时间、反馈时间分开字段）。status=pending 时 MUST 省略。"
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "RFC 3339 时间戳（如 2026-12-28T08:00:00.123+08:00）。时间单位与时区基准由目录响应的 time_conventions 声明（spec §10.2）。"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["not_run", "failed", "no_detection", "pending", "ok"],
+      "description": "not_run=未执行（模型未运行）；failed=执行失败（推理运行但出错）；no_detection=成功零检出（推理完成、输出为空）；pending=待同步（推理完成、预测尚未写入留痕）；ok=推理完成、有输出。spec §10.1 列出的四种是 MUST 可区分的边界状态，不是穷举；ok 为本契约补齐的正常情形（登记于 CHANGELOG 供评审确认）。"
+    },
+    "coordinate_frame": {
+      "type": "object",
+      "required": ["origin", "axes", "unit", "resource_id"],
+      "additionalProperties": false,
+      "description": "坐标基准（spec §10.2）。",
+      "properties": {
+        "origin": {
+          "const": "top_left",
+          "description": "坐标原点。本版固定左上角。"
+        },
+        "axes": {
+          "const": "x_right_y_down",
+          "description": "轴向。本版固定 x 向右、y 向下（图像像素约定）。"
+        },
+        "unit": {
+          "const": "px",
+          "description": "坐标单位。本版固定像素。"
+        },
+        "resource_id": {
+          "$ref": "#/$defs/id",
+          "description": "坐标所属的资源（spec §10.2）。"
+        }
+      }
+    },
+    "status_shape": {
+      "description": "按状态约束形状（spec §10.1 / §6.4）：成功零检出 MUST 给出空 outputs（明确为空）；未执行 / 执行失败 / 待同步 MUST 省略 outputs（缺失）。执行失败 MUST 带原因；待同步 MUST NOT 带写入时间。",
+      "anyOf": [
+        {
+          "properties": {
+            "status": {"const": "ok"},
+            "outputs": {"type": "array", "minItems": 1},
+            "coordinate_frame": true,
+            "input_resource_id": true,
+            "written_at": true,
+            "failure_reason": false
+          },
+          "required": ["outputs", "coordinate_frame", "input_resource_id", "written_at"]
+        },
+        {
+          "properties": {
+            "status": {"const": "no_detection"},
+            "outputs": {"type": "array", "maxItems": 0},
+            "written_at": true,
+            "input_resource_id": true
+          },
+          "required": ["outputs", "input_resource_id", "written_at"]
+        },
+        {
+          "properties": {
+            "status": {"const": "not_run"},
+            "outputs": false,
+            "failure_reason": false,
+            "coordinate_frame": false
+          }
+        },
+        {
+          "properties": {
+            "status": {"const": "failed"},
+            "outputs": false,
+            "coordinate_frame": false,
+            "failure_reason": {"type": "string", "minLength": 1},
+            "input_resource_id": true
+          },
+          "required": ["failure_reason", "input_resource_id"]
+        },
+        {
+          "properties": {
+            "status": {"const": "pending"},
+            "outputs": false,
+            "failure_reason": false,
+            "coordinate_frame": false,
+            "written_at": false
+          }
+        }
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "$ref": "#/$defs/status_shape"
+    }
+  ],
+  "examples": [
+    {
+      "prediction_id": "pred-0001-c1",
+      "observation_id": "obs-0001",
+      "capture_id": "cap-0001-1",
+      "input_resource_id": "res-0001-full-1",
+      "model_version_id": "mv-defect-v3",
+      "status": "no_detection",
+      "outputs": [],
+      "coordinate_frame": {
+        "origin": "top_left",
+        "axes": "x_right_y_down",
+        "unit": "px",
+        "resource_id": "res-0001-full-1"
+      },
+      "written_at": "2026-12-28T08:00:00.500+08:00"
+    },
+    {
+      "prediction_id": "pred-0001-c1",
+      "observation_id": "obs-0001",
+      "capture_id": "cap-0001-1",
+      "model_version_id": "mv-defect-v3",
+      "status": "not_run"
+    }
+  ]
+}

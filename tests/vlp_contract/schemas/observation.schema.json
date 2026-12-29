@@ -1,0 +1,223 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://albert-robotics.github.io/vrtoolkit/vlp/schemas/observation.schema.json",
+  "title": "VLP 观测详情",
+  "description": "VLP v1.0 评审草案的观测结构（spec §2.2「观测」、§6.2、§6.3）。一次采集得到的一组输入及其上下文，是记录路径的基本单元。观测 MUST 携带采集时间与采集时的任务上下文（含当时的模型与类别语义）；配置热更新 MUST NOT 重写旧记录。有留痕时 MUST 关联轮次、采集、逐拍输入资源、裁剪区域、预测与最终判定，并提供坐标基准与派生关系（裁剪图 → 父图 → 区域）。轮次聚合的最终判定 MUST NOT 冒充任一拍的预测。历史记录只有整轮判定时以 per_capture 标记缺失，MUST NOT 把整轮判定填入各拍预测。实时查询与增量同步 MUST 使用同一结构（spec §6.2）。字段名以 vlp/spec.md 为准；正文与本文件冲突时先修正文。",
+  "type": "object",
+  "required": ["observation_id", "task_id", "captured_at", "context", "resources", "per_capture"],
+  "properties": {
+    "observation_id": {
+      "$ref": "#/$defs/id",
+      "description": "来源内稳定且不复用的观测标识（spec §2.2）。相机重启导致的帧号复用 MUST NOT 使标识碰撞。"
+    },
+    "task_id": {
+      "$ref": "#/$defs/id",
+      "description": "所属任务（spec §2.2）。标识在来源内稳定且不复用。"
+    },
+    "run_id": {
+      "$ref": "#/$defs/id",
+      "description": "所属轮次（spec §2.2「轮次」）。可选：连续视频任务没有轮次，MUST NOT 要求填造。"
+    },
+    "frame_no": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "相机帧序号。仅作参考：相机重启后复用，MUST NOT 用作身份（spec §2.2）。"
+    },
+    "captured_at": {
+      "$ref": "#/$defs/timestamp",
+      "description": "采集时间（spec §6.2）。与预测写入时间、反馈发生时间分开字段。"
+    },
+    "context": {
+      "$ref": "#/$defs/context",
+      "description": "采集时的任务上下文（spec §6.2），含当时的模型与类别语义。"
+    },
+    "resources": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "resource.schema.json"
+      },
+      "description": "本观测的资源（原图 / 裁剪 / 缩略图），结构见 resource.schema.json。"
+    },
+    "captures": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/capture"
+      },
+      "description": "逐拍留痕（spec §6.3）：多拍观测每拍一项，含输入资源与该拍预测。单拍观测可只有一项。历史记录只有整轮判定时省略本字段并以 per_capture 标记。"
+    },
+    "per_capture": {
+      "$ref": "#/$defs/per_capture",
+      "description": "逐拍输出可用性（spec §6.3 / §10.1）。有逐拍留痕时为 recorded；历史记录只有整轮判定时为 missing，MUST NOT 用整轮判定填充。"
+    },
+    "final_decision": {
+      "$ref": "#/$defs/decision",
+      "description": "整轮最终判定（spec §6.3），单独取得。MUST NOT 冒充任一拍的预测。"
+    },
+    "feedback": {
+      "type": "array",
+      "items": {
+        "$ref": "feedback.schema.json"
+      },
+      "description": "关联的现场反馈（可选能力，spec §6.5）。只含当前结果（按 feedback_id 与 revision 取最大）。"
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "RFC 3339 时间戳。"
+    },
+    "context": {
+      "type": "object",
+      "required": ["model_version_id"],
+      "description": "采集时的任务上下文（spec §6.2）。类别语义按实际模型顺序列出；扫码等无学习模型的任务以 model_version_id 为空串表示，MUST NOT 伪造模型或类别。",
+      "properties": {
+        "model_version_id": {
+          "$ref": "#/$defs/id_or_none",
+          "description": "采集时任务所用的模型版本。无学习模型的任务为空串。"
+        },
+        "classes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "采集时的类别语义，按模型输出索引顺序。与预测 outputs 的类别索引对应。"
+        },
+        "task_config_version": {
+          "$ref": "#/$defs/id",
+          "description": "采集时任务配置的版本。配置热更新 MUST NOT 重写旧记录（spec §6.2）。"
+        }
+      }
+    },
+    "capture": {
+      "type": "object",
+      "required": ["capture_id", "input_resource_ids"],
+      "additionalProperties": false,
+      "description": "一拍的逐拍留痕（spec §2.2「采集」、§6.3）。同一采集的帧 MAY 被多个任务共享。",
+      "properties": {
+        "capture_id": {
+          "$ref": "#/$defs/id",
+          "description": "采集标识（spec §2.2）。"
+        },
+        "exposure": {
+          "type": "string",
+          "description": "曝光档位（如 high / low），多档曝光时区分各拍。可选。"
+        },
+        "input_resource_ids": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "description": "该拍的输入资源（原图标识）。"
+        },
+        "crop_resource_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "description": "该拍的裁剪图标识；每个裁剪图的 crop_region 与 parent_resource_id 在 resources 中给出（派生关系：裁剪图 → 父图 → 区域）。"
+        },
+        "predictions": {
+          "type": "array",
+          "items": {
+            "$ref": "prediction.schema.json"
+          },
+          "description": "该拍的预测（spec §6.3）。每项关联 input_resource_id 与 model_version_id。"
+        }
+      }
+    },
+    "per_capture": {
+      "type": "string",
+      "enum": ["recorded", "missing"],
+      "description": "recorded=逐拍输出已留痕；missing=历史记录只有整轮判定、没有逐拍输出（spec §6.3）。missing 时 captures MUST 省略，MUST NOT 把整轮判定填入各拍预测。"
+    },
+    "decision": {
+      "type": "object",
+      "required": ["outcome"],
+      "additionalProperties": false,
+      "description": "整轮最终判定（spec §6.3）。与逐拍预测分开：按轮次聚合，MUST NOT 冒充任一拍的预测。",
+      "properties": {
+        "outcome": {
+          "type": "string",
+          "enum": ["ok", "ng", "skip"],
+          "description": "判定结果：ok=合格；ng=不合格；skip=跳过（如无工件）。"
+        },
+        "reason": {
+          "type": "string",
+          "description": "判定依据的人读说明。"
+        },
+        "decided_at": {
+          "$ref": "#/$defs/timestamp",
+          "description": "判定时间。"
+        }
+      }
+    },
+    "id_or_none": {
+      "type": "string",
+      "description": "标识或空串（空串仅用于无学习模型任务的 model_version_id）。"
+    },
+    "shape": {
+      "description": "逐拍留痕一致性（spec §6.3、§10.1）：per_capture=recorded 时 MUST 有 captures；per_capture=missing 时 MUST 省略 captures。captures 引用的资源是否存在于 resources、裁剪图是否有父图与区域，属跨数组引用完整性，JSON Schema 不表达，由 kit/catalog.py 的 trace() 断言。",
+      "if": {
+        "properties": {"per_capture": {"const": "recorded"}},
+        "required": ["per_capture"]
+      },
+      "then": {
+        "required": ["captures"]
+      },
+      "else": {
+        "properties": {"captures": false}
+      }
+    }
+  },
+  "allOf": [
+    {
+      "$ref": "#/$defs/shape"
+    }
+  ],
+  "examples": [
+    {
+      "observation_id": "obs-0001",
+      "task_id": "task-a",
+      "run_id": "run-0001",
+      "frame_no": 1,
+      "captured_at": "2026-12-28T08:00:00+08:00",
+      "context": {"model_version_id": "mv-defect-v3", "classes": ["ok", "defect"], "task_config_version": "cfg-7"},
+      "resources": [
+        {"resource_id": "res-0001-full-1", "task_id": "task-a", "observation_id": "obs-0001", "capture_id": "cap-0001-1", "kind": "full", "status": "available", "width": 2448, "height": 2048, "format": "image/jpeg", "size_bytes": 812345, "sha256": "3b7d4a9e1c2f5a6b8d0e4f7a9b1c3d5e7f9a2b4c6d8e0f1a3b5c7d9e2b4a6f8c", "version": "v1"}
+      ],
+      "captures": [
+        {
+          "capture_id": "cap-0001-1",
+          "exposure": "high",
+          "input_resource_ids": ["res-0001-full-1"],
+          "predictions": [
+            {"prediction_id": "pred-0001-c1", "observation_id": "obs-0001", "capture_id": "cap-0001-1", "input_resource_id": "res-0001-full-1", "model_version_id": "mv-defect-v3", "status": "no_detection", "outputs": [], "written_at": "2026-12-28T08:00:00.500+08:00"}
+          ]
+        }
+      ],
+      "per_capture": "recorded",
+      "final_decision": {"outcome": "ok", "decided_at": "2026-12-28T08:00:01+08:00"}
+    },
+    {
+      "observation_id": "obs-legacy-0001",
+      "task_id": "task-a",
+      "captured_at": "2025-06-01T00:00:00+08:00",
+      "context": {"model_version_id": "mv-defect-v1", "classes": ["ok", "defect"]},
+      "resources": [
+        {"resource_id": "res-legacy-full", "task_id": "task-a", "observation_id": "obs-legacy-0001", "kind": "full", "status": "expired"}
+      ],
+      "per_capture": "missing",
+      "final_decision": {"outcome": "ng"}
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "$purpose": "kit/access.py 参考模型的策略样例：仅获任务甲（task-a）授权；task-b 的资源用于防越权测试（spec §4.2）。",
+  "instance_id": "site-a",
+  "grants": {
+    "trainer-main": {
+      "kind": "task_list",
+      "site_id": "site-a",
+      "task_ids": ["task-a"]
+    }
+  },
+  "task_of_resource": {
+    "res-a-0001": "task-a",
+    "res-a-0002": "task-a",
+    "res-b-0001": "task-b",
+    "res-b-0002": "task-b"
+  },
+  "task_of_cursor_query": {
+    "q-task-a": "task-a",
+    "q-task-b": "task-b"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "$case": "changes_caught_up",
+  "$spec": "VLP v1.0 §8.4",
+  "$polarity": "positive",
+  "$summary": "追平：空页 + has_more=false。这是唯一合法的空结果；游标越过保留期 MUST NOT 用它表达，须以 cursor_invalid 报告并带可恢复边界。",
+  "changes": [],
+  "next": null,
+  "has_more": false
+}

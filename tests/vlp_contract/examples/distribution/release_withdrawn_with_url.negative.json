@@ -1,0 +1,41 @@
+{
+  "$case": "release_withdrawn_with_url",
+  "$spec": "VLP v1.0 §10.3",
+  "$polarity": "negative",
+  "$summary": "已撤回的发布仍返回下载地址：撤回后 MUST NOT 再返回权重地址。",
+  "release_id": "rel-0005",
+  "model_family_id": "fam-defect",
+  "model_id": "mdl-defect",
+  "model_version_id": "mv-defect-v2",
+  "revision": 3,
+  "state": "withdrawn",
+  "created_at": "2026-12-20T10:00:00+08:00",
+  "artifacts": [
+    {
+      "artifact_id": "art-onnx-fp32",
+      "kind": "weights",
+      "path": "model.onnx",
+      "format": "onnx",
+      "precision": "fp32",
+      "sha256": "bb349f269976d971294e3cdd5847b128917eb85d2834cc5320a5142f8cc579b8",
+      "size_bytes": 47000000,
+      "url": "https://vlp.invalid/r/5/model.onnx"
+    }
+  ],
+  "evaluation": "缺陷检出召回 0.97",
+  "training_source": "task-a 2026-11 留存 12,400 张",
+  "lineage": {
+    "base_model_status": "none",
+    "base_model_version_id": null,
+    "teacher_model_version_ids": []
+  },
+  "target": {
+    "kind": "explicit_generic",
+    "site_ids": [],
+    "forbidden_site_ids": []
+  },
+  "withdrawal": {
+    "reason": "x",
+    "withdrawn_at": "2026-12-27T09:00:00+08:00"
+  }
+}

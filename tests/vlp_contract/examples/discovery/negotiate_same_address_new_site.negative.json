@@ -1,0 +1,32 @@
+{
+  "$case": "negotiate_same_address_new_site",
+  "$spec": "VLP v1.0 §5.2 第 1 条",
+  "$summary": "同址换站：重连时同一地址返回了不同的实例标识。消费方报告身份变化、停止对该来源的自动同步，不把旧检查点用于新实例。",
+  "$polarity": "negative",
+  "registered": {
+    "instance_id": "site-a",
+    "address": "https://192.168.1.20",
+    "role": "producer"
+  },
+  "reconnect": {
+    "address": "https://192.168.1.20",
+    "server": {
+      "instance_id": "site-b",
+      "role": "producer",
+      "protocol_versions": ["1.0"],
+      "capabilities": {
+        "catalog": {"max_page_size": 200},
+        "assets": {"resumable": true},
+        "sync": {"max_page_size": 500}
+      }
+    }
+  },
+  "expected": {
+    "outcome": "identity_changed",
+    "consumer_behavior": "stop_auto_sync",
+    "identity_changed": true,
+    "common_versions": ["1.0"],
+    "old_checkpoint_reusable": false,
+    "error_code": "identity_changed"
+  }
+}

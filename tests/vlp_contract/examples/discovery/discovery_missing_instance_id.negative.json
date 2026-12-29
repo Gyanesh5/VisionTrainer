@@ -1,0 +1,7 @@
+{
+  "role": "producer",
+  "protocol_versions": ["1.0"],
+  "capabilities": {
+    "catalog": {"max_page_size": 200}
+  }
+}

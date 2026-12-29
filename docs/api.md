@@ -229,6 +229,35 @@ ADR 0015 Decision 2 后果：部署/发布记录挂 Run 权重是产线账目，
 | GET | `/api/v1/training/params` | 训练参数白名单元数据（GROUPS 透传）：`{groups: {分组名: [{key, type, default, label, min?, max?, options?}]}}`——向导表单构建与超参 diff（提交只带非默认项）的前端真源，对齐 ultralytics 官方参数面 |
 | GET | `/api/v1/training/estimate` | 时长预估（M7 02）：历史 done Run 每 epoch 秒数中位数 `{seconds_per_epoch, samples}`；无样本 `null` |
 
+### VLP 训练端（ADR 0021，2026-12-30；契约=vrtoolkit vlp/ @ f104c1fa，评审草案未冻结）
+
+两组接口**面分离**：对推理端的 VLP 服务面挂 `/v1`（独立子应用，只有发现 + 分发四个 GET，无写入口，独立错误体），本机管理面挂 `/api/v1/vlp`（沿用本文件错误信封）。偏差与待裁决见 [docs/vlp-deviations.md](./vlp-deviations.md)。
+
+**服务面 `/v1`（契约 discovery.yaml / distribution.yaml；错误体 `{code, message, request_id, retryable?, details?}` 按 error.schema.json，每条带 `X-Request-Id`）**
+
+| 方法 | 路径 | 说明 |
+| :--- | :--- | :--- |
+| GET | `/v1/discovery` | 训练端发现响应 `{instance_id, role:"trainer", protocol_versions:["1.0"], capabilities:{distribution:{}}}`；可匿名响应（不授予数据访问权）；`vlp.instance_id` 未配置时 503 `not_ready`（不伪造身份） |
+| GET | `/v1/releases?model_family_id=&model_version_id=` | 发布清单（只读，不触发下载）：只含非草稿、且调用方经分发策略可读的发布；形状=release.schema.json，仅 published / deprecated 的产物带 `url`（`vlp.public_base_url` 仅 HTTPS，未配置则不带） |
+| GET | `/v1/releases/{release_id}` | 发布详情（五级身份、revision、artifacts 摘要、`evaluation` / `training_source` 缺失以 null 明示、`lineage` 三值、`target` 准入、`withdrawal` 撤回事实）；草稿 404（不泄露存在性）；已撤回 / 已归档 200 但产物无 url |
+| GET | `/v1/releases/{release_id}/artifacts/{artifact_id}` | 下载不可变字节：`manifest.yaml`（application/yaml）或 `model.onnx`（octet-stream）；仅 published / deprecated，已撤回 / 已归档 / 包已清理 410 `expired`；未知产物 404 |
+
+认证与范围（VLP §4.3 两项未决）：未认证 401 `unauthorized`（缺省 fail-closed，仓内无具体凭据实现）；已认证但分发策略缺失 / 不可用 / 未明确允许 403 `forbidden`（缺省 `DenyByDefault`）。裁决后经 `create_app(vlp_authenticator=…, vlp_policy=…)` 注入，端点形状不变。
+
+**管理面 `/api/v1/vlp`（人工在环：草稿 → 发布 → 弃用 / 撤回 → 归档）**
+
+| 方法 | 路径 | 说明 |
+| :--- | :--- | :--- |
+| GET | `/api/v1/vlp/releases?include_draft=true` | 本机全量清单（含草稿）：契约 release 形状 + `run_uid` / `deployment_id` / `package_dir` / `invalidated` / `cleared` |
+| POST | `/api/v1/vlp/releases` | 由一次导出部署创建草稿：`{deployment_id, model_family_id, model_id, model_version_id, target:{kind: explicit_generic|allow_list, site_ids?, forbidden_site_ids?}, evaluation?, training_source?, release_id?}`。族 / 模型 / 版本须显式声明（不从文件名推断）；复制 `model.onnx` 为不可变包、按导出实测段生成 `manifest.yaml`（类别映射=运行快照模型 id 序）、发布前自检（身份 / 声明式边界 / 字节摘要 / 类别映射）任一失败 → 400 `package_invalid`，不落记录、不覆盖。身份不合规 400 `invalid_args`，release_id 已存在 409 `state_conflict`，部署不存在 404，导出缺 manifest 实测段（旧导出）400「请重新导出」 |
+| GET | `/api/v1/vlp/releases/{release_id}` | 管理视图（含草稿） |
+| POST | `/api/v1/vlp/releases/{release_id}/transition` | 人工迁移 `{to, reason?, replaced_by_release_id?}`：迁移表 draft→published；published→deprecated / withdrawn；deprecated→withdrawn / archived；withdrawn→archived；archived→withdrawn。非法迁移 409 `state_conflict`；撤回须带 `reason`（400）；首次发布 revision=1，其后每次状态 / 策略变化 +1；弃用可带 `replaced_by_release_id` |
+| PUT | `/api/v1/vlp/releases/{release_id}/target` | 修订目标准入 `{target, reason?}`：草稿期不增修订，发布后 +1；已归档 409 |
+| GET | `/api/v1/vlp/releases/{release_id}/events` | 修订账本 `{release_id, events:[{revision, from_state, to_state, kind: create|transition|target, reason, actor, created_at}]}` |
+| GET | `/api/v1/vlp/admission-preview?site_id=&kind=&site_ids=&forbidden_site_ids=` | 目标准入预览 `{site_id, decision: allowed|forbidden|not_allowed, reason}`（明确禁止优先于允许） |
+
+配置（`config.toml`，只手改、重启生效，不进 EDITABLE）：`[vlp] instance_id`（独立于地址与显示名的实例标识，整机克隆投用前必须显式配置新值）、`[vlp] public_base_url`（产物 url 前缀，仅 HTTPS）。持久层 `vlp_releases` / `vlp_release_events`（迁移 b0008_vlp_releases）；旧清理入口 `DELETE /api/v1/release-library/{name}` 拒绝 `vlp` 目录（400），`/api/v1/release-library` 不列该目录。消费端（训练端读推理端）协议层在 `visiontrainer.vlp.client` / `sync` / `catalog` / `assets`，尚无 HTTP 端点（来源登记随 connect-vlp-sources 2.x）。
+
 ## WebSocket
 
 **`/ws/events`** — 七种增量事件（07 号票五事件定稿 + `deployment.updated` + `operation.updated`；JSON 帧，`type` 判别）：
@@ -275,7 +304,9 @@ UI 进程内 0.3~0.5s 读登记表刷新。`key` 幂等：同 key 已在进行�
 // gpu_busy          — 外部占用导致的排队拒绝类提示（409，或作为 block_reason 走队列）
 // llm_unavailable   — Agent LLM 端点不可达（502）
 // export_failed     — ONNX 导出/导出验证失败（500）
+// package_invalid   — VLP 发布前自检未通过：模型包缺权重 / 摘要不符 / 含非声明式内容 / 类别映射不一致（400，ADR 0021）
 ```
+VLP 服务面 `/v1` 不用本信封：错误体按契约 error.schema.json（见「VLP 训练端」节）。
 
 ## MCP 通道（M10 06 号票）
 

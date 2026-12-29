@@ -28,10 +28,10 @@ def _create_prealembic(engine) -> None:
     """造 pre-Alembic 基线形状库：metadata 全表 minus post-baseline 迁移新增表与新列。
 
     create_all 跟着当前 metadata 走，会把 post-baseline 表（票 122 runtime_settings、
-    票 123 model_releases）一并建出来——旧库模拟须剔除，否则 stamp 接入后的
-    upgrade head 重复建表。post-baseline 新列同理（票 126 失效标注列），建完剔除。
+    票 123 model_releases、ADR 0021 vlp_releases / vlp_release_events）一并建出来——旧库模拟须剔除，
+    否则 stamp 接入后的 upgrade head 重复建表。post-baseline 新列同理（票 126 失效标注列），建完剔除。
     """
-    post_baseline = {"runtime_settings", "model_releases"}
+    post_baseline = {"runtime_settings", "model_releases", "vlp_releases", "vlp_release_events"}
     for name, table in Base.metadata.tables.items():
         if name not in post_baseline:
             table.create(engine)
@@ -121,3 +121,75 @@ def test_init_db_idempotent_after_stamp(tmp_path):
     heads_before = _table_schemas(db)
     init_db(url)
     assert _table_schemas(db) == heads_before
+
+
+# ---------------------------------------------------------------- ADR 0021：VLP 发布账本迁移（b0008_vlp_releases）
+
+
+def _upgrade_to_b0007_with_data(tmp_path: Path) -> str:
+    """造一个停在 b0007（VLP 之前）的现有库：先 upgrade 到 b0007，再写入 Task / Run / ModelRelease 行。"""
+    from visiontrainer.db.models import ModelRelease
+
+    db = tmp_path / "pre_vlp.db"
+    url = f"sqlite:///{db}"
+    command.upgrade(_alembic_cfg(url), "b0007_release_sample_models")
+    engine = create_engine(url)
+    with engine.begin() as conn:
+        conn.execute(Task.__table__.insert().values(
+            uid="t1" * 4, name="demo", base_model="yolo11n", train_args={}, dataset="demo", format_id="yolo"))
+        conn.execute(Run.__table__.insert().values(uid="r1" * 4, task_id=1, round_no=1))
+        conn.execute(ModelRelease.__table__.insert().values(
+            run_id=1, fingerprint="deadbeef", release_dir="/r", bundle_path="/r/bundle.zip",
+            url_expires_at=__import__("datetime").datetime(2026, 1, 1), baseline_sha8=None, sample_models=[]))
+    engine.dispose()
+    return url
+
+
+def test_vlp_migration_upgrades_existing_b0007_db_and_keeps_rows(tmp_path):
+    """现有基线（b0007 head，含 model_releases 账目）upgrade 到 b0008_vlp_releases：新表就位、旧行不变。"""
+    from sqlalchemy import text
+
+    url = _upgrade_to_b0007_with_data(tmp_path)
+    command.upgrade(_alembic_cfg(url), "head")
+    engine = create_engine(url)
+    insp = inspect(engine)
+    assert {"vlp_releases", "vlp_release_events"} <= set(insp.get_table_names())
+    assert "revision" in {c["name"] for c in insp.get_columns("vlp_releases")}
+    assert "withdrawal" in {c["name"] for c in insp.get_columns("vlp_releases")}
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT COUNT(*) FROM model_releases")).scalar() == 1
+        assert conn.execute(text("SELECT COUNT(*) FROM runs")).scalar() == 1
+        assert conn.execute(text("SELECT COUNT(*) FROM vlp_releases")).scalar() == 0
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "b0008_vlp_releases"
+    engine.dispose()
+
+
+def test_vlp_migration_downgrade_drops_only_vlp_tables(tmp_path):
+    """downgrade 回 b0007：只删 VLP 两表，既有账目与 alembic_version 一并回退。"""
+    from sqlalchemy import text
+
+    url = _upgrade_to_b0007_with_data(tmp_path)
+    command.upgrade(_alembic_cfg(url), "head")
+    command.downgrade(_alembic_cfg(url), "b0007_release_sample_models")
+    engine = create_engine(url)
+    insp = inspect(engine)
+    names = set(insp.get_table_names())
+    assert not ({"vlp_releases", "vlp_release_events"} & names)
+    assert {"model_releases", "runs", "tasks"} <= names
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT COUNT(*) FROM model_releases")).scalar() == 1
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "b0007_release_sample_models"
+    engine.dispose()
+
+
+def test_vlp_migration_is_linear_single_head():
+    """迁移链单 head（feature/vlp-integration 基线）：b0008_vlp_releases 直接后继 b0007；两链汇合须加合并迁移
+    （见 b0008_vlp_releases 模块 docstring 与 ADR 0021）。"""
+    from alembic.script import ScriptDirectory
+
+    cfg = _alembic_cfg("sqlite://")
+    script = ScriptDirectory.from_config(cfg)
+    heads = script.get_heads()
+    assert heads == ["b0008_vlp_releases"]
+    rev = script.get_revision("b0008_vlp_releases")
+    assert rev.down_revision == "b0007_release_sample_models"

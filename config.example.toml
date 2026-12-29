@@ -41,3 +41,13 @@ release_dir = "~/visiontrainer/releases"
 # 运行期真源在 SQLite runtime_settings（系统页「推理端连接」Web 可改、改后即生效）。
 # 兼容：config.toml 只写旧 [monitor] 节时其值并入本节作兜底（deprecated，新节优先）。
 base_url = "http://127.0.0.1:8610"
+
+[vlp]
+# VLP（视觉生命周期协议）训练端面（ADR 0021；契约=vrtoolkit vlp/ 评审草案，未冻结）。
+# instance_id：独立于地址与显示名的稳定实例标识（VLP §2.2）——改地址 / 改名 / 迁移后保持不变；
+# 整机克隆投用前必须显式配置新值。未配置时 /v1 面全部 503，不伪造身份。
+# public_base_url：推理端可达的本机基址，仅 HTTPS（VLP §4.3 强制 TLS）；作发布产物 url 前缀，
+# 未配置则产物不带 url（推理端仍可按 artifact_id 经 /v1/releases/{id}/artifacts/{aid} 下载）。
+# 凭据形式与反向分发身份属 VLP §4.3 未决项：裁决前分发面 fail-closed（无认证器即 401）。
+# instance_id = "trainer-main"
+# public_base_url = "https://trainer.lan:8600"

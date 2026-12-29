@@ -37,6 +37,9 @@ def _http_err(code: str, message: str, status: int) -> TaskError:
 # DatasetError 的语义码 → HTTP 状态（REST 侧信封由 api/tasks.py 薄层转换）
 _STATUS_OF = {"invalid_args": 400, "not_found": 404, "state_conflict": 409}
 
+# VLP 不可变发布包在 release_dir 下的子目录名（ADR 0021；与 vlp/distribution._default_package_root 同源）
+VLP_PACKAGE_ROOT_NAME = "vlp"
+
 
 def _as_http_err(exc: DatasetError) -> TaskError:
     return _http_err(exc.code, exc.message, _STATUS_OF.get(exc.code, 400))
@@ -1726,6 +1729,8 @@ def release_library(manager, release_dir: str | None = None) -> dict:
         for d in sorted(root.iterdir()):
             if not d.is_dir() or d.name.startswith("."):
                 continue
+            if d.name == VLP_PACKAGE_ROOT_NAME:
+                continue  # VLP 不可变发布包（ADR 0021）不进旧发布目录视图，由 VLP 管理面治理
             size = sum(f.stat().st_size for f in d.rglob("*") if f.is_file())
             matched = by_dir.get(str(d)) or []
             first = matched[0] if matched else None
@@ -1753,6 +1758,10 @@ def clear_release_dir(manager, name: str, release_dir: str | None = None) -> dic
 
     if not name or "/" in name or ".." in name or name.startswith("."):
         raise _http_err("invalid_args", f"非法目录名：{name!r}", 400)
+    if name == VLP_PACKAGE_ROOT_NAME:
+        # 旧清理路径不得作用于现役 VLP 产物（openspec evaluate-and-publish-models 设计）：
+        # VLP 发布包仅归档后可清理，且须核对其他发布引用——走 VLP 管理面，不走本入口
+        raise _http_err("invalid_args", "VLP 发布包目录不经理本入口清理（仅归档发布可按引用核对后清理）", 400)
     root = Path(release_dir or load_config().get("training", {}).get(
         "release_dir", "~/visiontrainer/releases")).expanduser()
     target = root / name

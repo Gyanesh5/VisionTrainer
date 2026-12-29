@@ -281,7 +281,7 @@ _Avoid_: 冒烟（特指桌面端加载后的人工终验）
 
 ### 联动域
 
-> 跨系统协议唯一权威=ALP（Active Learning Protocol，主动学习协议）=vrtoolkit 仓 [alp/spec.md](https://github.com/Gyanesh5/vrtoolkit/blob/dev/alp/spec.md)（v1.0，2026-11-24 定稿；本仓 [联动契约](docs/linkage-contract.md) 只留升格指针与偏差登记，见 [ADR 0020](docs/adr/0020-linkage-spec-alp-promotion.md)）；对端参照实现=vision-monitor（推理端首个实现），本域行文一律用角色词。
+> 跨系统协议：ALP（Active Learning Protocol，主动学习协议）v1.0 正文=vrtoolkit 仓 [alp/spec.md](https://github.com/Gyanesh5/vrtoolkit/blob/dev/alp/spec.md)（2026-11-24 定稿；本仓 [联动契约](docs/linkage-contract.md) 只留升格指针与偏差登记，见 [ADR 0020](docs/adr/0020-linkage-spec-alp-promotion.md)），描述当前在用的旧拉包 / 回写链路；其继任者 VLP（v1.0 评审草案，未冻结，不兼容 ALP、无兼容桥）正文=vrtoolkit 仓 [vlp/spec.md](https://github.com/Albert-Robotics/vrtoolkit/blob/feature/vlp-integration/vlp/spec.md)，本仓偏差登记见 [docs/vlp-deviations.md](docs/vlp-deviations.md)（[ADR 0021](docs/adr/0021-vlp-trainer-face.md)）。对端参照实现=vision-monitor（推理端首个实现），本域行文一律用角色词。
 
 **主动学习环（Active learning loop）**:
 产线样本回流、标注复训、新模型再下发的闭环：推理端按筛选规则产出样本，经导出包由训练平台拉取入库、标注复核后训练，新模型经模型发布回接产线。人工在环，各环节确认门保留。
@@ -326,3 +326,37 @@ _Avoid_: 版本号、模型版本
 **工位（Site）**:
 产线上一台运行推理端的 Jetson 及其相机组的标识；导出包 manifest 携带（site），供按工位分组回归评估。
 _Avoid_: 设备（指相机）、站点
+
+> VLP（Vision Lifecycle Protocol，视觉生命周期协议）词条：协议唯一权威=vrtoolkit 仓 [vlp/spec.md](https://github.com/Albert-Robotics/vrtoolkit/blob/feature/vlp-integration/vlp/spec.md)（**v1.0 评审草案，未冻结**；本仓锁定 f104c1fa，见 [ADR 0021](docs/adr/0021-vlp-trainer-face.md)）。下列词条只收本仓实现用到的领域词，字段名与语义以契约为准；ALP 词条（导出包 / 样本状态机 / 预标注初稿等）描述的旧链路在对端 VLP 面就绪前保留，两套面互不继承。
+
+**实例标识（Instance identity）**:
+独立于网络地址与显示名的稳定标识，推理端与训练端各有一个（字段 `instance_id`）；改地址、改名、迁移后保持不变，整机克隆投用前必须显式配置新值。训练端的值在 `config.toml [vlp] instance_id`，未配置时 `/v1` 面全部 503、不伪造身份。
+_Avoid_: 站点名、显示名、IP（身份与地址分离）
+
+**来源（Source）**:
+训练端视角下的一台推理端实例，以实例标识定位、与地址解耦；一个训练端可读多个来源，同一推理端任务可被多个训练端读取。映射只保存在训练端。
+_Avoid_: 推理端连接（旧 ALP 单端配置 `producer.base_url` 的概念，仅一个地址、无身份）
+
+**观测（Observation）**:
+推理端一次采集得到的一组输入及其上下文（采集时间、当时的模型与类别语义、资源清单、逐拍留痕、整轮判定），是记录路径的基本单元，取代 ALP 的「样本」；标识在来源内稳定且不复用，身份由（来源实例, observation_id）承担。
+_Avoid_: 样本、图片、记录（泛称）
+
+**资源（Resource）**:
+推理端留存的一个媒体对象：原图 / 原生裁剪图 / 缩略图，有形态、尺寸、格式与四态可用状态（可用 / 待就绪 / 写入失败 / 已过期）。缩略图是派生资源，不代替原图；只有长度与校验值都核对通过的原图或原生 ROI 才算「已持有」。
+_Avoid_: 预览（特指缩略图）、附件
+
+**游标（Cursor）**:
+同步能力中增量读取的位置，由推理端签发、训练端原样回传，绑定来源实例、签发对象、授权范围与查询条件；编码为讨论稿，消费方当不透明串。失效时推理端以 `cursor_invalid` + 可恢复边界显式报告，训练端重建基线并向使用者提示缺口。
+_Avoid_: 水位线（只按采集时间推进的做法正是 VLP 禁止的）、检查点（训练端本地保存的游标位置可称检查点）
+
+**发布（VLP Release）**:
+训练端把某模型版本的权重与运行描述（`manifest.yaml` + 权重）对外提供的行为，有稳定 `release_id`、五态（草稿 / 已发布 / 已弃用 / 已撤回 / 已归档）与修订号；权重与清单不可原位替换，仅 published / deprecated 提供下载，撤回 / 归档后仍可查账目与撤回事实。由工程师从一次导出部署创建草稿并显式声明模型族 / 模型 / 版本后人工发布。
+_Avoid_: 模型发布（ALP 票 123 的签名 URL 拉包，旧链路）、部署（导出 ONNX 组装进标注端）、上传
+
+**模型包（Model package）与清单（Manifest）**:
+分发的下载单元：`manifest.yaml` + 至少一个权重文件；清单是运行信息的单一来源（模型身份与版本、任务、架构、输入输出、预后处理、运行要求、各权重路径 / 格式 / 精度 / 摘要），类别映射按实际模型 id 序内联，无类别输出不占位，不得要求包内另有类别 / 校验 / 评估文件，不得含脚本或依赖安装。
+_Avoid_: bundle.zip（ALP 拉包）、labels.json、checksums.json
+
+**目标准入（Target admission）**:
+发布对工位的适用范围：明示通用（`explicit_generic`）或按工位清单（`allow_list`），另有明确禁止清单；明确禁止优先于允许。清单可见不等于可上线，推理端首次切入前重新读取当前发布策略复核。
+_Avoid_: 授权范围（记录路径的概念：一次授权允许读取的任务集合）

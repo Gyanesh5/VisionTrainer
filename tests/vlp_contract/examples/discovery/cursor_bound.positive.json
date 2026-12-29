@@ -1,0 +1,17 @@
+{
+  "instance_id": "site-a",
+  "caller": "trainer-main",
+  "scope": {
+    "kind": "task_list",
+    "site_id": "site-a",
+    "task_ids": [
+      "task-a"
+    ]
+  },
+  "query": {
+    "task_ids": [
+      "task-a"
+    ]
+  },
+  "position": "opq:d19f:42"
+}

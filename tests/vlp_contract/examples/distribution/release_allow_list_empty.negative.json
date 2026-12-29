@@ -1,0 +1,36 @@
+{
+  "$case": "release_allow_list_empty",
+  "$spec": "VLP v1.0 §10.4",
+  "$polarity": "negative",
+  "$summary": "allow_list（允许范围）却为空：须改为 explicit_generic 或列出工位。",
+  "release_id": "rel-0007",
+  "model_family_id": "fam-defect",
+  "model_id": "mdl-defect",
+  "model_version_id": "mv-defect-v3",
+  "revision": 1,
+  "state": "published",
+  "created_at": "2026-12-28T10:00:00+08:00",
+  "artifacts": [
+    {
+      "artifact_id": "art-onnx-fp32",
+      "kind": "weights",
+      "path": "model.onnx",
+      "format": "onnx",
+      "precision": "fp32",
+      "sha256": "c43a2fc9c607e392cb2b3004f46c98121b6eb35a54bd7a98ee09f38950e4ed44",
+      "size_bytes": 47000000
+    }
+  ],
+  "evaluation": "缺陷检出召回 0.97",
+  "training_source": "task-a 2026-11 留存 12,400 张",
+  "lineage": {
+    "base_model_status": "none",
+    "base_model_version_id": null,
+    "teacher_model_version_ids": []
+  },
+  "target": {
+    "kind": "allow_list",
+    "site_ids": [],
+    "forbidden_site_ids": []
+  }
+}

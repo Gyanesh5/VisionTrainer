@@ -1,0 +1,183 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://albert-robotics.github.io/vrtoolkit/vlp/schemas/changes.schema.json",
+  "title": "VLP 增量变化页",
+  "description": "VLP v1.0 评审草案的增量读取响应（spec §8.1–§8.5）。一页变化按到达顺序编号（seq），每条是一种操作（新增或更新 / 删除 / 资源过期 / 移出范围 / 反馈）。位置 MUST NOT 只按采集时间推进（§8.1）；越过保留期 MUST 以 cursor_invalid 报告，MUST NOT 返回表示已追平的空结果（§8.4）。字段名以 vlp/spec.md 为准；op 词表为讨论稿（§11.2）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["changes", "next", "has_more"],
+  "properties": {
+    "changes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/change"
+      },
+      "description": "本页变化，按 seq 升序。"
+    },
+    "next": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "下一页位置；null 表示已追平。编码为讨论稿。"
+    },
+    "has_more": {
+      "type": "boolean",
+      "description": "是否还有更多变化。追平 = changes 为空且 has_more=false；游标失效 MUST NOT 用空页表达（spec §8.4）。"
+    }
+  },
+  "$defs": {
+    "seq": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "到达序号：增量位置的唯一依据。图片可能晚于记录写完，故 MUST NOT 以采集时间推进水位（spec §8.1）。"
+    },
+    "op": {
+      "type": "string",
+      "enum": ["upsert", "delete", "resource_expired", "moved_out", "feedback"],
+      "description": "upsert=新增或更新观测；delete=记录删除（spec §8.3）；resource_expired=远端资源过期而记录仍在（spec §8.3 / §7.4）；moved_out=记录不再满足筛选条件（spec §8.3）；feedback=现场反馈的新增、修订或取消（spec §8.5）。"
+    },
+    "observation": {
+      "$ref": "observation.schema.json"
+    },
+    "ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["observation_id", "task_id"],
+      "properties": {
+        "observation_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "task_id": {
+          "$ref": "scope.schema.json#/$defs/task_id"
+        }
+      },
+      "description": "只带标识的引用：删除与移出范围不再携带观测全文。"
+    },
+    "change": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["seq", "op"],
+      "properties": {
+        "seq": {
+          "$ref": "#/$defs/seq"
+        },
+        "op": {
+          "$ref": "#/$defs/op"
+        },
+        "observation": {
+          "$ref": "#/$defs/observation",
+          "description": "upsert / resource_expired 携带观测全文。"
+        },
+        "target": {
+          "$ref": "#/$defs/ref",
+          "description": "delete / moved_out 携带的被引用记录。"
+        },
+        "feedback": {
+          "$ref": "feedback.schema.json",
+          "description": "feedback 携带反馈当前结果（spec §8.5）。"
+        }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "op": {
+              "enum": ["upsert", "resource_expired"]
+            },
+            "observation": true,
+            "target": false,
+            "feedback": false
+          },
+          "required": ["observation"]
+        },
+        {
+          "properties": {
+            "op": {
+              "enum": ["delete", "moved_out"]
+            },
+            "observation": false,
+            "target": true,
+            "feedback": false
+          },
+          "required": ["target"]
+        },
+        {
+          "properties": {
+            "op": {
+              "const": "feedback"
+            },
+            "observation": false,
+            "target": false,
+            "feedback": true
+          },
+          "required": ["feedback"]
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "changes": [
+        {
+          "seq": 7,
+          "op": "upsert",
+          "observation": {
+            "observation_id": "obs-0001",
+            "task_id": "task-a",
+            "captured_at": "2026-12-28T07:00:00+08:00",
+            "context": {
+              "model_version_id": "mv-defect-v3",
+              "classes": ["ok", "defect"]
+            },
+            "resources": [
+              {
+                "resource_id": "res-0001",
+                "task_id": "task-a",
+                "observation_id": "obs-0001",
+                "kind": "full",
+                "status": "pending"
+              }
+            ],
+            "per_capture": "missing",
+            "final_decision": {
+              "outcome": "ok"
+            }
+          }
+        },
+        {
+          "seq": 8,
+          "op": "feedback",
+          "feedback": {
+            "feedback_id": "fb-0001",
+            "observation_id": "obs-0001",
+            "task_id": "task-a",
+            "producer": "plc-station-3",
+            "type": "grasp_failed",
+            "revision": 1,
+            "state": "active",
+            "occurred_at": "2026-12-28T07:00:05+08:00",
+            "recorded_at": "2026-12-28T07:00:09+08:00",
+            "payload": {
+              "station": "3"
+            }
+          }
+        },
+        {
+          "seq": 9,
+          "op": "delete",
+          "target": {
+            "observation_id": "obs-old-0042",
+            "task_id": "task-a"
+          }
+        }
+      ],
+      "next": null,
+      "has_more": false
+    },
+    {
+      "$comment": "追平：空页 + has_more=false。这是唯一合法的空结果；游标失效 MUST NOT 用它表达（spec §8.4）。",
+      "changes": [],
+      "next": null,
+      "has_more": false
+    }
+  ]
+}

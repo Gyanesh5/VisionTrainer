@@ -1,0 +1,586 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://albert-robotics.github.io/vrtoolkit/vlp/schemas/manifest.schema.json",
+  "title": "VLP 声明式模型包清单（manifest.yaml）",
+  "description": "VLP v1.0 评审草案的模型包清单（spec §9.2 声明式模型包）。模型包 MUST 包含 manifest.yaml 与至少一个权重文件；清单 MUST 描述模型身份与版本、任务、架构、输入输出、预处理与后处理、运行要求，以及各权重的相对路径、格式、精度与校验值。清单是运行信息的单一来源：MUST NOT 要求包内另有类别文件、校验文件或评估文件。包仅允许声明已安装的推理能力与声明式参数：推理端 MUST NOT 执行包内脚本、MUST NOT 安装包内依赖。字段名以 vlp/spec.md 为准；本文件以 YAML 承载，按 JSON Schema 校验。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "model",
+    "task",
+    "architecture",
+    "inputs",
+    "outputs",
+    "preprocess",
+    "postprocess",
+    "runtime",
+    "weights"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "description": "清单格式版本。首版固定为 1。"
+    },
+    "model": {
+      "$ref": "#/$defs/model_identity",
+      "description": "模型身份与版本（spec §9.2）。须与所选发布的身份一致（spec §9.3）。"
+    },
+    "task": {
+      "$ref": "#/$defs/task",
+      "description": "任务（spec §9.2）。"
+    },
+    "architecture": {
+      "type": "string",
+      "minLength": 1,
+      "description": "架构（spec §9.2），如 resnet18、yolov8n。"
+    },
+    "inputs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/tensor"
+      },
+      "description": "输入张量（spec §9.2）。"
+    },
+    "outputs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/tensor"
+      },
+      "description": "输出张量（spec §9.2）。kind=class_index 时须有 class_map。"
+    },
+    "preprocess": {
+      "$ref": "#/$defs/preprocess",
+      "description": "预处理（spec §9.2）：声明式参数。本机缺少声明的预处理能力时推理端 MUST 拒绝对该任务启用（spec §9.3）。"
+    },
+    "postprocess": {
+      "$ref": "#/$defs/postprocess",
+      "description": "后处理（spec §9.2）：声明式参数。"
+    },
+    "runtime": {
+      "$ref": "#/$defs/runtime",
+      "description": "运行要求（spec §9.2）：只声明已安装的推理能力。"
+    },
+    "class_map": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/class_map_item"
+      },
+      "description": "类别映射：与预测索引对应，顺序以实际模型为准（spec §9.2）。无类别输出（如连续数值）MUST NOT 要求占位类别——此时为空数组。内联于清单，不另设类别文件。"
+    },
+    "weights": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/weight"
+      },
+      "description": "各权重（spec §9.2）：相对路径、格式、精度与校验值。声明多种权重而本机仅支持其一：推理端 MUST 明确选择并校验兼容产物，记录实际选用（spec §9.3）。"
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "model_identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model_family_id", "model_id", "model_version_id"],
+      "properties": {
+        "model_family_id": {
+          "$ref": "#/$defs/id"
+        },
+        "model_id": {
+          "$ref": "#/$defs/id"
+        },
+        "model_version_id": {
+          "$ref": "#/$defs/id"
+        }
+      }
+    },
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["classification", "detection", "segmentation", "regression", "keypoint", "anomaly"],
+          "description": "任务类型。"
+        },
+        "task_id": {
+          "$ref": "scope.schema.json#/$defs/task_id",
+          "description": "可选：绑定的任务。缺省表示任务无关。"
+        }
+      }
+    },
+    "dim": {
+      "type": ["integer", "string"],
+      "minimum": 0,
+      "minLength": 1,
+      "description": "维度：固定正整数或符号名（如 N、H）。动态形状的合法范围由 runtime.shapes 声明。"
+    },
+    "tensor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "dtype", "shape"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "dtype": {
+          "type": "string",
+          "enum": ["float32", "float16", "int8", "int32", "int64", "uint8", "bool"],
+          "description": "数据类型。"
+        },
+        "shape": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/dim"
+          }
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["class_index", "class_probs", "boxes", "scalar", "mask", "keypoints", "feature"],
+          "description": "输出语义。class_index / class_probs 须有 class_map；scalar 等无类别输出 MUST NOT 要求占位类别。"
+        }
+      }
+    },
+    "class_map_item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["index", "name"],
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "预测索引（从 0 起）。须与 outputs 的类别维长度一致、连续且唯一。"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "类别名称。顺序以实际模型为准；推理端 MUST NOT 按类别名称自行排序（spec §9.3）。"
+        }
+      }
+    },
+    "weight": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "format", "precision", "sha256"],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?!/)(?!.*://)(?!\\.\\.).+$",
+          "description": "包内相对路径；不得是地址、绝对路径或越出包目录。"
+        },
+        "format": {
+          "type": "string",
+          "enum": ["onnx", "tensorrt"],
+          "description": "权重格式。"
+        },
+        "precision": {
+          "type": "string",
+          "enum": ["fp32", "fp16", "int8"],
+          "description": "精度。"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "preprocess": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "description": "预处理：仅声明式参数。推理端 MUST NOT 执行包内脚本（spec §9.2）。",
+      "properties": {
+        "resize": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "color_order": {
+          "type": "string",
+          "enum": ["rgb", "bgr", "gray"]
+        },
+        "normalize": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mean", "std"],
+          "properties": {
+            "mean": {
+              "$ref": "#/$defs/floats"
+            },
+            "std": {
+              "$ref": "#/$defs/floats"
+            }
+          }
+        },
+        "hwc_to_chw": {
+          "type": "boolean"
+        },
+        "letterbox": {
+          "type": "boolean"
+        }
+      }
+    },
+    "postprocess": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "description": "后处理：仅声明式参数。推理端 MUST NOT 执行包内脚本（spec §9.2）。",
+      "properties": {
+        "softmax": {
+          "type": "boolean"
+        },
+        "sigmoid": {
+          "type": "boolean"
+        },
+        "argmax": {
+          "type": "boolean"
+        },
+        "nms": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["iou_threshold", "score_threshold"],
+          "properties": {
+            "iou_threshold": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "score_threshold": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "max_detections": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "score_threshold": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["format"],
+      "description": "运行要求：只声明已安装的推理能力。推理端 MUST NOT 安装包内依赖、MUST NOT 执行包内脚本（spec §9.2）。",
+      "properties": {
+        "format": {
+          "type": "string",
+          "enum": ["onnx", "tensorrt"]
+        },
+        "opset": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "backend": {
+          "type": "string",
+          "enum": ["cpu", "cuda", "tensorrt"],
+          "description": "所需执行后端。"
+        },
+        "shapes": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[A-Za-z_][A-Za-z0-9_]*$": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["min", "max"],
+              "properties": {
+                "min": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "max": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "description": "动态维度的合法范围；缺少时推理端 MUST 拒绝。"
+        }
+      }
+    },
+    "floats": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "number"
+      }
+    }
+  },
+  "allOf": [
+    {
+      "$comment": "类别型输出 MUST 给出与预测索引对应的类别映射（spec §9.2）。类别型 = class_index / class_probs / boxes（检测框带类别索引）。",
+      "if": {
+        "properties": {
+          "outputs": {
+            "contains": {
+              "properties": {
+                "kind": {
+                  "enum": ["class_index", "class_probs", "boxes"]
+                }
+              },
+              "required": ["kind"]
+            }
+          }
+        },
+        "required": ["outputs"]
+      },
+      "then": {
+        "required": ["class_map"],
+        "properties": {
+          "class_map": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "$comment": "无类别输出 MUST NOT 要求占位类别（spec §9.2）：若无类别型输出则 class_map 为空。",
+      "if": {
+        "properties": {
+          "outputs": {
+            "not": {
+              "contains": {
+                "properties": {
+                  "kind": {
+                    "enum": ["class_index", "class_probs", "boxes"]
+                  }
+                },
+                "required": ["kind"]
+              }
+            }
+          }
+        },
+        "required": ["outputs"]
+      },
+      "then": {
+        "properties": {
+          "class_map": {
+            "maxItems": 0
+          }
+        }
+      }
+    }
+  ],
+  "examples": [
+    {
+      "$comment": "最小包：manifest.yaml + model.onnx。类别映射内联，无需额外文件。",
+      "schema_version": 1,
+      "model": {
+        "model_family_id": "fam-defect",
+        "model_id": "mdl-defect",
+        "model_version_id": "mv-defect-v3"
+      },
+      "task": {
+        "kind": "detection",
+        "task_id": "task-a"
+      },
+      "architecture": "yolov8n",
+      "inputs": [
+        {
+          "name": "images",
+          "dtype": "float32",
+          "shape": ["N", 3, 640, 640]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output0",
+          "dtype": "float32",
+          "shape": ["N", 6, 8400],
+          "kind": "boxes"
+        }
+      ],
+      "preprocess": {
+        "resize": [640, 640],
+        "color_order": "rgb",
+        "normalize": {
+          "mean": [0.485, 0.456, 0.406],
+          "std": [0.229, 0.224, 0.225]
+        },
+        "hwc_to_chw": true,
+        "letterbox": true
+      },
+      "postprocess": {
+        "nms": {
+          "iou_threshold": 0.45,
+          "score_threshold": 0.25,
+          "max_detections": 300
+        }
+      },
+      "runtime": {
+        "format": "onnx",
+        "opset": 17,
+        "backend": "cuda",
+        "shapes": {
+          "N": {
+            "min": 1,
+            "max": 8
+          }
+        }
+      },
+      "class_map": [
+        {
+          "index": 0,
+          "name": "scratch"
+        },
+        {
+          "index": 1,
+          "name": "dent"
+        }
+      ],
+      "weights": [
+        {
+          "path": "model.onnx",
+          "format": "onnx",
+          "precision": "fp32",
+          "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ]
+    },
+    {
+      "$comment": "无类别输出（连续数值）：class_map 为空，不占位（spec §9.2）。",
+      "schema_version": 1,
+      "model": {
+        "model_family_id": "fam-gap",
+        "model_id": "mdl-gap",
+        "model_version_id": "mv-gap-v1"
+      },
+      "task": {
+        "kind": "regression"
+      },
+      "architecture": "mobilenetv3",
+      "inputs": [
+        {
+          "name": "input",
+          "dtype": "float32",
+          "shape": ["N", 3, 224, 224]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "gap_mm",
+          "dtype": "float32",
+          "shape": ["N", 1],
+          "kind": "scalar"
+        }
+      ],
+      "preprocess": {
+        "resize": [224, 224],
+        "color_order": "gray",
+        "normalize": {
+          "mean": [0.5],
+          "std": [0.5]
+        }
+      },
+      "postprocess": {
+        "score_threshold": 0.5
+      },
+      "runtime": {
+        "format": "onnx",
+        "opset": 17
+      },
+      "class_map": [],
+      "weights": [
+        {
+          "path": "model.onnx",
+          "format": "onnx",
+          "precision": "fp16",
+          "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        }
+      ]
+    },
+    {
+      "$comment": "多权重包：同一模型声明 fp32 与 int8 两份 ONNX，推理端按本机能力选其一并校验（spec §9.3）。",
+      "schema_version": 1,
+      "model": {
+        "model_family_id": "fam-defect",
+        "model_id": "mdl-defect",
+        "model_version_id": "mv-defect-v4"
+      },
+      "task": {
+        "kind": "classification"
+      },
+      "architecture": "resnet18",
+      "inputs": [
+        {
+          "name": "input",
+          "dtype": "float32",
+          "shape": ["N", 3, 224, 224]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "logits",
+          "dtype": "float32",
+          "shape": ["N", 2],
+          "kind": "class_index"
+        }
+      ],
+      "preprocess": {
+        "resize": [224, 224],
+        "color_order": "rgb",
+        "normalize": {
+          "mean": [0.485, 0.456, 0.406],
+          "std": [0.229, 0.224, 0.225]
+        }
+      },
+      "postprocess": {
+        "softmax": true
+      },
+      "runtime": {
+        "format": "onnx",
+        "opset": 17
+      },
+      "class_map": [
+        {
+          "index": 0,
+          "name": "ok"
+        },
+        {
+          "index": 1,
+          "name": "defect"
+        }
+      ],
+      "weights": [
+        {
+          "path": "model.fp32.onnx",
+          "format": "onnx",
+          "precision": "fp32",
+          "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        },
+        {
+          "path": "model.int8.onnx",
+          "format": "onnx",
+          "precision": "int8",
+          "sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        }
+      ]
+    }
+  ]
+}

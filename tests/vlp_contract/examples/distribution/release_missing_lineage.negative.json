@@ -1,0 +1,31 @@
+{
+  "$case": "release_missing_lineage",
+  "$spec": "VLP v1.0 §9.1 / §9.5",
+  "$polarity": "negative",
+  "$summary": "血缘整个缺失：缺失 MUST 明确标示（none/unknown），MUST NOT 省略键。",
+  "release_id": "rel-0007",
+  "model_family_id": "fam-defect",
+  "model_id": "mdl-defect",
+  "model_version_id": "mv-defect-v3",
+  "revision": 1,
+  "state": "published",
+  "created_at": "2026-12-28T10:00:00+08:00",
+  "artifacts": [
+    {
+      "artifact_id": "art-onnx-fp32",
+      "kind": "weights",
+      "path": "model.onnx",
+      "format": "onnx",
+      "precision": "fp32",
+      "sha256": "c43a2fc9c607e392cb2b3004f46c98121b6eb35a54bd7a98ee09f38950e4ed44",
+      "size_bytes": 47000000
+    }
+  ],
+  "evaluation": "缺陷检出召回 0.97",
+  "training_source": "task-a 2026-11 留存 12,400 张",
+  "target": {
+    "kind": "explicit_generic",
+    "site_ids": [],
+    "forbidden_site_ids": []
+  }
+}

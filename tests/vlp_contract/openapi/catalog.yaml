@@ -1,0 +1,271 @@
+openapi: 3.1.0
+info:
+  title: VLP 目录（catalog）机读契约
+  version: 1.0.0-draft
+  description: |
+    VLP v1.0 **评审草案**的目录能力机读定义（introduce-vlp 任务 2.1–2.4；spec §6）。
+    尚未冻结（spec §11.2）：端点路径、分页编码与 op 词表均为讨论稿，实现仓 MUST NOT 据此宣称支持 VLP。
+
+    纪律：字段名以 vlp/spec.md 为准；正文与本文冲突时先修正文再改本文，本文 MUST NOT 私自扩义。
+
+    语义要点（正文权威）：
+    - 浏览 MUST NOT 要求预先同步或创建任何训练侧对象（§6.1）；目录未变化时遍历全部页的唯一观测数
+      MUST 与同条件统计一致（§6.1）。
+    - 身份在来源内稳定且不复用；实时查询与增量同步使用相同身份（§6.2）。两站同名任务、相机重启
+      复用帧号都不冲突：身份由（来源实例, observation_id）承担。
+    - 逐拍与派生关系（§6.3）：裁剪图 → 父图 → 区域 → 该拍预测；整轮判定单独取得，MUST NOT 冒充
+      任一拍的预测。历史记录只有整轮判定时 `per_capture=missing`，MUST NOT 把整轮判定填入各拍。
+    - 预测四态 MUST 可区分（§6.4 / §10.1）：`not_run` / `failed` / `no_detection` / `pending`，
+      外加正常检出 `ok`（契约补齐项，见 schemas/prediction.schema.json）。任一状态图片均可无标签读取；
+      `no_detection` 的 `outputs: []` 是**明确为空**，其余三态 MUST 省略 `outputs`（缺失 ≠ 为空）。
+    - 现场反馈为可选能力（§6.5）：只读；本文件 MUST NOT 含任何写端点。
+    - 范围检查全覆盖（§4.2）：每个端点都经范围检查；范围外标识按 forbidden 拒绝，不泄露存在性。
+    - 传输保护（§4.3 已关闭）：仅 HTTPS 并校验服务端身份（§4.4）。
+    - 认证交换格式（§4.3 凭据形式）**未决**：见 `info.x-auth-exchange`。本文件故意不含
+      `securitySchemes` 与 `security`——未决方案 MUST NOT 伪装成合法 Security Scheme Object
+      （OAS 3.1 要求该对象必有 `type`），也不得因省略而放行匿名访问。
+  x-auth-exchange:
+    status: unresolved
+    decided-by: 人工裁决（spec §4.3「通道层凭据形式」）
+    candidates: [pre-shared-token, password-for-session-token, mutual-tls, hmac-signed-url]
+    recommendation: 见 openspec/changes/introduce-vlp/design.md 决策 7（不构成裁决）
+    note: 界面密码不等于线上鉴权格式。裁决前 securitySchemes 与 security 故意缺省；实现 MUST NOT 据此放行匿名请求。
+servers:
+  - url: "https://{host}"
+    description: 推理端基址（训练端 → 推理端读取路径）。仅 HTTPS；主机名或 IP 由连接配置给出。
+    variables:
+      host:
+        default: "vlp.invalid"
+    x-tls-server-identity:
+      verify: true
+      description: 消费方 MUST 校验服务端证书；信任根由部署工具下发（§4.4）；校验失败不得降级为明文。
+tags:
+  - name: 目录
+paths:
+  /v1/tasks:
+    get:
+      tags: [目录]
+      operationId: listTasks
+      summary: 任务发现（spec §6.1）
+      description: 授权范围内的任务清单。MUST NOT 要求预先同步（§6.1）；每个任务 MUST 携带来源内稳定的 task_id（§6.2）。
+      responses:
+        "200":
+          $ref: "#/components/responses/TaskList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "./common.yaml#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/observations/stats:
+    get:
+      tags: [目录]
+      operationId: statsObservations
+      summary: 记录统计（spec §6.1）
+      description: 与分页查询同条件的统计。目录未变化时，遍历全部页得到的唯一观测数 MUST 等于 observation_total。
+      parameters:
+        - $ref: "#/components/parameters/TaskIds"
+        - $ref: "#/components/parameters/TimeRange"
+        - $ref: "#/components/parameters/ModelVersionId"
+      responses:
+        "200":
+          $ref: "#/components/responses/Stats"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "./common.yaml#/components/responses/Forbidden"
+        "400":
+          $ref: "./common.yaml#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/observations:
+    get:
+      tags: [目录]
+      operationId: listObservations
+      summary: 分页查询观测（spec §6.1 / §6.2 / §10.2）
+      description: |
+        分页位置 MUST NOT 单独依赖采集时间（§10.2）。无轮次（连续视频）、无工件号的观测 MUST 可按来源、
+        任务与标识查询，MUST NOT 要求填造生产事件（§6.2）。返回页与同步基线同形（observation.schema.json）。
+      parameters:
+        - $ref: "#/components/parameters/TaskIds"
+        - $ref: "#/components/parameters/TimeRange"
+        - $ref: "#/components/parameters/ModelVersionId"
+        - $ref: "#/components/parameters/PagePosition"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          $ref: "#/components/responses/Page"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "./common.yaml#/components/responses/Forbidden"
+        "400":
+          $ref: "./common.yaml#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/observations/{observation_id}:
+    get:
+      tags: [目录]
+      operationId: getObservation
+      summary: 按观测标识读取详情（spec §6.1 / §6.3 / §6.4）
+      description: |
+        含逐拍留痕与派生关系（§6.3）、四态预测（§6.4）、可选反馈（§6.5）。
+        范围外标识按 forbidden 拒绝，不泄露存在性（§4.2）。
+      parameters:
+        - $ref: "#/components/parameters/ObservationId"
+        - $ref: "#/components/parameters/TaskIds"
+      responses:
+        "200":
+          $ref: "#/components/responses/Observation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "./common.yaml#/components/responses/Forbidden"
+        "404":
+          $ref: "./common.yaml#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+components:
+  parameters:
+    TaskIds:
+      name: task_ids
+      in: query
+      required: false
+      description: 限定任务清单；缺省表示授权范围内全部任务。给出时 MUST 是授权范围的子集（§4.2）。
+      style: form
+      explode: true
+      schema:
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          $ref: "./../schemas/scope.schema.json#/$defs/task_id"
+    TimeRange:
+      name: captured_between
+      in: query
+      required: false
+      description: 采集时间区间，左闭右开 `[start, end)`（§10.2）；时间戳 MUST 带时区偏移。
+      style: deepObject
+      explode: true
+      schema:
+        type: object
+        additionalProperties: false
+        required: [start, end]
+        properties:
+          start:
+            $ref: "./../schemas/observation.schema.json#/$defs/timestamp"
+          end:
+            $ref: "./../schemas/observation.schema.json#/$defs/timestamp"
+    ModelVersionId:
+      name: model_version_id
+      in: query
+      required: false
+      description: 按模型版本限定（§6.1 MAY）。
+      schema:
+        type: string
+        minLength: 1
+    ObservationId:
+      name: observation_id
+      in: path
+      required: true
+      description: 来源内稳定的观测标识（§6.2）。
+      schema:
+        type: string
+        minLength: 1
+    PagePosition:
+      name: position
+      in: query
+      required: false
+      description: 分页位置；由上一页 `next` 原样回传。编码为讨论稿；MUST NOT 单独依赖采集时间（§10.2）。
+      schema:
+        type: string
+        minLength: 1
+    PageSize:
+      name: page_size
+      in: query
+      required: false
+      description: 页大小；服务方可限制上限（§7.3），超限按 bad_request。
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 1000
+        default: 100
+  responses:
+    TaskList:
+      description: 授权范围内的任务清单
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/TaskList"
+    Stats:
+      description: 同条件统计（page.schema.json 的 stats）
+      content:
+        application/json:
+          schema:
+            $ref: "./../schemas/page.schema.json#/$defs/stats"
+    Page:
+      description: 一页观测（含 next 与同条件统计）；目录分页不带增量起点（spec §6.1）
+      content:
+        application/json:
+          schema:
+            # allOf 顶层分页形状 + 目录支（not change_start）：只引顶层会让基线形状混入目录
+            allOf:
+              - $ref: "./../schemas/page.schema.json"
+              - $ref: "./../schemas/page.schema.json#/$defs/catalog_page"
+    Observation:
+      description: 观测详情
+      content:
+        application/json:
+          schema:
+            $ref: "./../schemas/observation.schema.json"
+    Error:
+      description: 公共错误（spec §4.2）
+      content:
+        application/json:
+          schema:
+            $ref: "./../schemas/error.schema.json"
+    Unauthorized:
+      description: 凭据缺失或无效（code=unauthorized）；具体凭据形式随 spec §4.3 裁决确定
+      content:
+        application/json:
+          schema:
+            $ref: "./../schemas/error.schema.json"
+    RateLimited:
+      description: 过载可重试（code=rate_limited；spec §7.3）
+      content:
+        application/json:
+          schema:
+            $ref: "./../schemas/error.schema.json"
+    Unavailable:
+      description: 服务暂不可用；不构成身份变化或撤权判定
+      content:
+        application/json:
+          schema:
+            $ref: "./../schemas/error.schema.json"
+  schemas:
+    TaskList:
+      type: object
+      additionalProperties: false
+      required: [tasks]
+      properties:
+        tasks:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [task_id, name]
+            properties:
+              task_id:
+                $ref: "./../schemas/scope.schema.json#/$defs/task_id"
+              name:
+                type: string
+                minLength: 1
+                description: 任务显示名。两站可有同名任务；身份由 task_id 承担（§6.2）。

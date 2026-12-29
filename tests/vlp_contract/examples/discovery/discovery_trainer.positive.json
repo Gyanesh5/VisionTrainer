@@ -1,0 +1,8 @@
+{
+  "instance_id": "trainer-main",
+  "role": "trainer",
+  "protocol_versions": ["1.0"],
+  "capabilities": {
+    "distribution": {}
+  }
+}

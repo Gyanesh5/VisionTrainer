@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://albert-robotics.github.io/vrtoolkit/vlp/schemas/feedback.schema.json",
+  "title": "VLP 现场反馈",
+  "description": "VLP v1.0 评审草案的现场反馈结构（spec §2.2「现场反馈」、§6.5）。可选能力：下游工序、PLC 或人工对某观测的事后判断。反馈 MUST NOT 修改现场预测，MUST NOT 产生人工真值。反馈迟到、修订或取消 MUST NOT 修改现场预测；发生时间与同步时间 MUST 可区分。按来源、反馈标识与修订只保留一个当前结果（spec §8.5）。字段名以 vlp/spec.md 为准；正文与本文件冲突时先修正文。",
+  "type": "object",
+  "required": ["feedback_id", "observation_id", "task_id", "producer", "type", "revision", "state", "occurred_at"],
+  "properties": {
+    "feedback_id": {
+      "$ref": "#/$defs/id",
+      "description": "来源内稳定的反馈标识（spec §6.5）。同一反馈的多次修订共用此标识，以 revision 区分。"
+    },
+    "observation_id": {
+      "$ref": "#/$defs/id",
+      "description": "所关联的观测（spec §6.5）。"
+    },
+    "task_id": {
+      "$ref": "#/$defs/id",
+      "description": "所属任务。反馈沿用观测的访问范围（spec §6.5），范围检查按此判定。"
+    },
+    "producer": {
+      "type": "string",
+      "minLength": 1,
+      "description": "产生方（spec §6.5）：下游工序、PLC 或人工的稳定标识（如 plc-station-3、operator-7）。"
+    },
+    "type": {
+      "type": "string",
+      "minLength": 1,
+      "description": "反馈类型（如 grasp_failed、manual_review）。"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "修订号。同一 feedback_id 内单调递增；消费方按（来源，feedback_id，revision）只保留最大修订为当前结果（spec §8.5）。"
+    },
+    "state": {
+      "type": "string",
+      "enum": ["active", "cancelled"],
+      "description": "修订状态。cancelled=该反馈已取消；旧页 MUST NOT 恢复已取消的反馈（spec §8.5）。"
+    },
+    "occurred_at": {
+      "$ref": "#/$defs/timestamp",
+      "description": "实际发生时间（spec §6.5、§10.2）。与同步时间分开字段。"
+    },
+    "recorded_at": {
+      "$ref": "#/$defs/timestamp",
+      "description": "反馈写入推理端留痕的时间（同步时间，spec §10.2）。迟到反馈的 recorded_at 明显晚于 occurred_at。"
+    },
+    "payload": {
+      "type": "object",
+      "description": "反馈内容（键开放）。任意深度 MUST NOT 含人工标注真值（spec §6.5），MUST NOT 含地址或凭据：键名由 patternProperties 排除（不区分大小写），值由 payload_value 递归约束。",
+      "patternProperties": {
+        "^(?!.*([uU][rR][lL]|[hH][rR][eE][fF]|[aA][dD][dD][rR][eE][sS][sS]|[tT][oO][kK][eE][nN]|[sS][eE][cC][rR][eE][tT]|[pP][aA][sS][sS][wW][oO][rR][dD]|[lL][aA][bB][eE][lL]|[tT][rR][uU][tT][hH]|[aA][nN][nN][oO][tT][aA][tT][iI][oO][nN])).+$": {
+          "$ref": "#/$defs/payload_value"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "$defs": {
+    "payload_value": {
+      "description": "反馈值的递归约束：任意深度的对象键名不得含地址 / 凭据词或人工标注真值词（label / truth / annotation，均不区分大小写）；字符串值不得形如 URL。",
+      "anyOf": [
+        {
+          "type": "object",
+          "patternProperties": {
+            "^(?!.*([uU][rR][lL]|[hH][rR][eE][fF]|[aA][dD][dD][rR][eE][sS][sS]|[tT][oO][kK][eE][nN]|[sS][eE][cC][rR][eE][tT]|[pP][aA][sS][sS][wW][oO][rR][dD]|[lL][aA][bB][eE][lL]|[tT][rR][uU][tT][hH]|[aA][nN][nN][oO][tT][aA][tT][iI][oO][nN])).+$": {
+              "$ref": "#/$defs/payload_value"
+            }
+          },
+          "additionalProperties": false
+        },
+        {"type": "array", "items": {"$ref": "#/$defs/payload_value"}},
+        {"type": ["number", "boolean", "null"]},
+        {"type": "string", "not": {"pattern": "^[a-zA-Z][a-zA-Z0-9+.-]*://"}}
+      ]
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "RFC 3339 时间戳。时间单位与时区基准由响应的 time_conventions 声明（spec §10.2）。"
+    }
+  },
+  "examples": [
+    {
+      "feedback_id": "fb-0001",
+      "observation_id": "obs-0001",
+      "task_id": "task-a",
+      "producer": "plc-station-3",
+      "type": "grasp_failed",
+      "revision": 1,
+      "state": "active",
+      "occurred_at": "2026-12-28T08:00:05+08:00",
+      "recorded_at": "2026-12-28T08:00:09+08:00",
+      "payload": {"station": "3"}
+    },
+    {
+      "feedback_id": "fb-0001",
+      "observation_id": "obs-0001",
+      "task_id": "task-a",
+      "producer": "plc-station-3",
+      "type": "grasp_failed",
+      "revision": 2,
+      "state": "cancelled",
+      "occurred_at": "2026-12-28T08:00:05+08:00",
+      "recorded_at": "2026-12-28T08:02:00+08:00"
+    }
+  ]
+}

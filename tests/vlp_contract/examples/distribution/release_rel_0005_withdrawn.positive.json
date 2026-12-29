@@ -1,0 +1,47 @@
+{
+  "$case": "release_rel_0005_withdrawn",
+  "$spec": "VLP v1.0 §10.3",
+  "$polarity": "positive",
+  "$summary": "已撤回：可查身份、摘要、状态与撤回事实；artifacts 不含 url；评估/训练来源明确缺失（null）；基线信息「缺失」（unknown）而非「无」。",
+  "release_id": "rel-0005",
+  "model_family_id": "fam-defect",
+  "model_id": "mdl-defect",
+  "model_version_id": "mv-defect-v2",
+  "revision": 3,
+  "state": "withdrawn",
+  "created_at": "2026-12-20T10:00:00+08:00",
+  "artifacts": [
+    {
+      "artifact_id": "art-onnx-fp32",
+      "kind": "weights",
+      "path": "model.onnx",
+      "format": "onnx",
+      "precision": "fp32",
+      "sha256": "bb349f269976d971294e3cdd5847b128917eb85d2834cc5320a5142f8cc579b8",
+      "size_bytes": 47000000
+    }
+  ],
+  "evaluation": null,
+  "training_source": null,
+  "lineage": {
+    "base_model_status": "unknown",
+    "base_model_version_id": null,
+    "teacher_model_version_ids": [
+      "mv-teacher-x"
+    ]
+  },
+  "target": {
+    "kind": "allow_list",
+    "site_ids": [
+      "site-a"
+    ],
+    "forbidden_site_ids": [
+      "site-b"
+    ]
+  },
+  "withdrawal": {
+    "reason": "产线复核发现反光件漏检",
+    "withdrawn_at": "2026-12-27T09:00:00+08:00"
+  },
+  "replaced_by_release_id": "rel-0007"
+}

@@ -1,0 +1,93 @@
+openapi: 3.1.0
+info:
+  title: VLP 发现（discovery）机读契约
+  version: 1.0.0-draft
+  description: |
+    VLP v1.0 **评审草案**的发现能力机读定义（introduce-vlp 任务 1.2；spec §5）。
+    尚未冻结（spec §11.2）：标识、端点与编码均为讨论稿，实现仓 MUST NOT 据此宣称支持 VLP。
+
+    纪律：字段名以 vlp/spec.md 为准；正文与本文冲突时先修正文再改本文，本文 MUST NOT 私自扩义。
+
+    语义要点（正文权威）：
+    - 发现响应声明实例标识、角色、支持的 VLP 版本列表、能力清单及各能力限制（§5.1）；
+      MUST NOT 包含任何生产记录、媒体地址或模型权重地址（§5.1）。
+    - 同一地址返回不同实例标识 → 消费方报告身份变化、停止自动同步、不把旧检查点用于新实例（§5.2）。
+    - 无共同 VLP 版本 → 报告协议不兼容，不回退 ALP 接口（§5.3）；缺少可选能力 → 降级继续，不视为错误（§5.3）。
+    - 传输保护（§4.3 已关闭）：所有连接 HTTPS 并校验服务端身份；证书由部署工具管理（§4.4）。
+    - 认证交换格式（§4.3 凭据形式）**未决**：见下方 `x-auth-exchange`。本文件故意不含
+      `securitySchemes` 与 `security`——未决的方案 MUST NOT 伪装成合法 Security Scheme Object
+      （OAS 3.1 要求该对象必有 `type`），也不得因省略而放行匿名访问；实现 MUST 在裁决前
+      拒绝未经认证的数据请求。发现端点本身不授予数据访问权（§4.2）。
+    - 校验：`pytest tests/vlp -q -k openapi`（结构 lint + OAS 3.1 结构规则子集，见 openapi/README）。
+  x-auth-exchange:
+    status: unresolved
+    decided-by: 人工裁决（spec §4.3「通道层凭据形式」）
+    candidates: [pre-shared-token, password-for-session-token, mutual-tls, hmac-signed-url]
+    recommendation: 见 openspec/changes/introduce-vlp/design.md 决策 7（不构成裁决）
+    product-boundary: 训练平台连接配置输入工位 IP 与自定义密码（界面）；VisionMonitor 本地设置修改 / 重置；首版无集中账号系统。
+    note: 界面密码不等于线上鉴权格式。裁决前 securitySchemes 与 security 故意缺省；实现 MUST NOT 据此放行匿名请求。
+servers:
+  - url: "https://{host}"
+    description: 对端基址（推理端或训练端）。仅 HTTPS；主机名或 IP 由连接配置给出。
+    variables:
+      host:
+        default: "vlp.invalid"
+        description: 工位 IP 或训练端主机名（参照实现：训练平台连接配置输入工位 IP）
+    x-tls-server-identity:
+      verify: true
+      description: |
+        消费方 MUST 校验服务端证书（主机名/IP 匹配 + 信任链）。信任根由部署工具下发（§4.4）；
+        不得以关闭校验或接受任意证书替代。校验失败按连接失败处理，MUST NOT 降级为明文。
+tags:
+  - name: 发现
+paths:
+  /v1/discovery:
+    get:
+      tags: [发现]
+      operationId: discover
+      summary: 发现对端身份、角色、协议版本与能力
+      description: |
+        消费方连接配置的探针（spec §3.3）。两条读取路径共用：训练端 → 推理端、推理端 → 训练端。
+        发现能力 MUST NOT 授予数据访问权（§4.2）：响应中不得含数据地址。
+        认证要求随 spec §4.3 凭据形式裁决一并确定；裁决前实现 MUST NOT 据本文件缺省 security 而放行。
+      responses:
+        "200":
+          $ref: "#/components/responses/Discovery"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+components:
+  responses:
+    Discovery:
+      description: 发现响应（spec §5.1）
+      content:
+        application/json:
+          schema:
+            $ref: "./../schemas/discovery.schema.json"
+    Error:
+      description: 公共错误（spec §4.2 / §5.3）
+      content:
+        application/json:
+          schema:
+            $ref: "./../schemas/error.schema.json"
+    Unauthorized:
+      description: 凭据缺失或无效（code=unauthorized）；具体凭据形式随 spec §4.3 裁决确定
+      content:
+        application/json:
+          schema:
+            $ref: "./../schemas/error.schema.json"
+    RateLimited:
+      description: 过载可重试（code=rate_limited；spec §7.3）
+      content:
+        application/json:
+          schema:
+            $ref: "./../schemas/error.schema.json"
+    Unavailable:
+      description: 服务暂不可用；不构成身份变化或撤权判定
+      content:
+        application/json:
+          schema:
+            $ref: "./../schemas/error.schema.json"

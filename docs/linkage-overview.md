@@ -1,6 +1,6 @@
 # 联动域总览（Linkage Overview）：主动学习环导读
 
-> 本文是**导航与讲解**，不是事实源。规范权威=ALP v1.0=[vrtoolkit/alp/spec.md](https://github.com/Gyanesh5/vrtoolkit/blob/dev/alp/spec.md)（2026-11-24 定稿；本仓 [联动契约](linkage-contract.md) 只留升格指针与偏差登记，治理决策见 [ADR 0020](adr/0020-linkage-spec-alp-promotion.md)）；字段语义权威=[ADR 0018](adr/0018-release-lineage-fields.md)；接口形状权威=[docs/api.md](api.md)；词汇权威=[GLOSSARY.md](../GLOSSARY.md) 联动域。冲突时以权威为准。
+> 本文是**导航与讲解**，不是事实源。规范权威=ALP v1.0=[vrtoolkit/alp/spec.md](https://github.com/Gyanesh5/vrtoolkit/blob/dev/alp/spec.md)（2026-11-24 定稿；本仓 [联动契约](linkage-contract.md) 只留升格指针与偏差登记，治理决策见 [ADR 0020](adr/0020-linkage-spec-alp-promotion.md)）；字段语义权威=[ADR 0018](adr/0018-release-lineage-fields.md)；接口形状权威=[docs/api.md](api.md)；词汇权威=[GLOSSARY.md](../GLOSSARY.md) 联动域。冲突时以权威为准。继任协议 VLP（视觉生命周期协议，v1.0 评审草案、未冻结、不兼容 ALP）正文=vrtoolkit [vlp/spec.md](https://github.com/Albert-Robotics/vrtoolkit/blob/feature/vlp-integration/vlp/spec.md)，本仓锁定 f104c1fa；训练端服务面与消费端协议层见 [ADR 0021](adr/0021-vlp-trainer-face.md)、偏差与待裁决见 [docs/vlp-deviations.md](vlp-deviations.md)。
 
 ## 1. 这是什么：定位与原理
 

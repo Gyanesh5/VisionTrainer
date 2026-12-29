@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://albert-robotics.github.io/vrtoolkit/vlp/schemas/discovery.schema.json",
+  "title": "VLP 发现响应",
+  "description": "VLP v1.0 评审草案的发现响应形状（spec §5.1）。服务方 MUST 声明实例标识、角色、支持的 VLP 版本列表、能力清单及各能力的限制；发现响应 MUST NOT 包含任何生产记录、媒体地址或模型权重地址（含嵌套在能力限制任意深度的地址与凭据）。推理端 MUST 声明目录 / 资源 / 同步（反馈可选）；训练端 MUST 声明分发；各方 MUST NOT 被要求实现反方向能力。字段名以 vlp/spec.md 为准；正文与本文件冲突时先修正文。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["instance_id", "role", "protocol_versions", "capabilities"],
+  "properties": {
+    "instance_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "独立于网络地址与显示名的稳定实例标识（spec §2.2）。改地址、改名、迁移后保持不变；同址返回不同实例标识即身份变化（spec §5.2）。"
+    },
+    "role": {
+      "type": "string",
+      "enum": ["producer", "trainer"],
+      "description": "角色：producer=推理端（目录 / 资源 / 同步的服务方）；trainer=训练端（分发的服务方）。"
+    },
+    "protocol_versions": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^1\\.[0-9]+$"
+      },
+      "description": "支持的 VLP 版本列表（如 1.0）。双方无共同版本即协议不兼容（spec §5.3）；本字段 MUST NOT 含 ALP 版本号。"
+    },
+    "capabilities": {
+      "type": "object",
+      "minProperties": 1,
+      "description": "能力清单 → 各能力的限制。推理端：catalog / assets / sync 必有，feedback 可选；训练端：distribution。已知键名须为小写字母、数字与下划线；新增可选能力键不 bump 主版本（spec §11.1），值一律受 capability 约束（任意深度不得含地址或凭据）。",
+      "patternProperties": {
+        "^[a-z][a-z0-9_]*$": {
+          "$ref": "#/$defs/capability"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "allOf": [
+    {
+      "$ref": "#/$defs/role_requirements"
+    }
+  ],
+  "$defs": {
+    "role_requirements": {
+      "description": "按角色要求必选能力（spec §5.1 第 3、4 条）。角色与能力清单须匹配：推理端缺目录 / 资源 / 同步之一，或训练端缺分发，均不合约。",
+      "if": {
+        "properties": {
+          "role": {"const": "producer"}
+        },
+        "required": ["role"]
+      },
+      "then": {
+        "properties": {
+          "capabilities": {
+            "required": ["catalog", "assets", "sync"]
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "capabilities": {
+            "required": ["distribution"]
+          }
+        }
+      }
+    },
+    "capability": {
+      "type": "object",
+      "description": "一项能力的限制。已知限制键见 properties；新增可选键开放（spec §11.1 兼容承诺），但任意深度 MUST NOT 含地址或凭据：键名由 patternProperties 排除，值由 clean_value 递归约束。",
+      "properties": {
+        "max_page_size": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "目录 / 同步分页的最大页大小（spec §5.1「最大页大小」）。"
+        },
+        "resumable": {
+          "type": "boolean",
+          "description": "是否支持分段续传（spec §7.3）。false 时消费方以整文件重试，MUST NOT 视为错误（spec §5.3）。"
+        },
+        "feedback": {
+          "type": "boolean",
+          "description": "是否提供现场反馈（spec §6.5）。未声明时消费方 MUST NOT 据此推断现场从未发生异常。"
+        }
+      },
+      "patternProperties": {
+        "^(?!.*([uU][rR][lL]|[hH][rR][eE][fF]|[aA][dD][dD][rR][eE][sS][sS]|[tT][oO][kK][eE][nN]|[sS][eE][cC][rR][eE][tT]|[pP][aA][sS][sS][wW][oO][rR][dD])).*$": {
+          "$ref": "#/$defs/clean_value"
+        }
+      },
+      "additionalProperties": false
+    },
+    "clean_value": {
+      "description": "禁止内容（spec §5.1 第 3 条）的递归约束：对象键名不得含 url / href / address / token / secret / password（不区分大小写）；字符串值不得形如 URL。应用于能力限制内所有键的值。",
+      "anyOf": [
+        {
+          "type": "object",
+          "patternProperties": {
+            "^(?!.*([uU][rR][lL]|[hH][rR][eE][fF]|[aA][dD][dD][rR][eE][sS][sS]|[tT][oO][kK][eE][nN]|[sS][eE][cC][rR][eE][tT]|[pP][aA][sS][sS][wW][oO][rR][dD])).*$": {
+              "$ref": "#/$defs/clean_value"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "array",
+          "items": {"$ref": "#/$defs/clean_value"}
+        },
+        {
+          "type": ["number", "boolean", "null"]
+        },
+        {
+          "type": "string",
+          "not": {"pattern": "^[a-zA-Z][a-zA-Z0-9+.-]*://"}
+        }
+      ]
+    }
+  },
+  "examples": [
+    {
+      "instance_id": "site-a",
+      "role": "producer",
+      "protocol_versions": ["1.0"],
+      "capabilities": {
+        "catalog": {"max_page_size": 200},
+        "assets": {"resumable": false},
+        "sync": {"max_page_size": 500}
+      }
+    },
+    {
+      "instance_id": "trainer-main",
+      "role": "trainer",
+      "protocol_versions": ["1.0"],
+      "capabilities": {
+        "distribution": {}
+      }
+    }
+  ]
+}

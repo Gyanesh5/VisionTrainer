@@ -1,0 +1,59 @@
+{
+  "$case": "observation_failed",
+  "$spec": "VLP v1.0 §6.4 / §10.1",
+  "$polarity": "positive",
+  "$summary": "推理运行但出错：图片可读，带失败原因，不自动成标签",
+  "observation_id": "obs-observation_failed",
+  "task_id": "task-a",
+  "run_id": "run-0001",
+  "frame_no": 7,
+  "captured_at": "2026-12-28T08:00:00+08:00",
+  "context": {
+    "model_version_id": "mv-defect-v3",
+    "classes": [
+      "ok",
+      "defect"
+    ],
+    "task_config_version": "cfg-7"
+  },
+  "resources": [
+    {
+      "resource_id": "res-0001-observation_failed",
+      "task_id": "task-a",
+      "observation_id": "obs-0001",
+      "capture_id": "cap-1",
+      "kind": "full",
+      "status": "available",
+      "width": 2448,
+      "height": 2048,
+      "format": "image/jpeg",
+      "size_bytes": 812345,
+      "sha256": "a39148f46c4a788710458b401653d1c2f25c5d51f380b79f89466585ebedd9e6",
+      "version": "v1"
+    }
+  ],
+  "captures": [
+    {
+      "capture_id": "cap-1",
+      "input_resource_ids": [
+        "res-0001-observation_failed"
+      ],
+      "predictions": [
+        {
+          "prediction_id": "pred-observation_failed",
+          "observation_id": "obs-0001",
+          "capture_id": "cap-1",
+          "model_version_id": "mv-defect-v3",
+          "status": "failed",
+          "failure_reason": "cuda oom",
+          "input_resource_id": "res-0001-observation_failed"
+        }
+      ]
+    }
+  ],
+  "per_capture": "recorded",
+  "final_decision": {
+    "outcome": "skip",
+    "decided_at": "2026-12-28T08:00:00.900+08:00"
+  }
+}

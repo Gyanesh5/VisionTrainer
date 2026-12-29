@@ -1,0 +1,33 @@
+{
+  "$case": "negotiate_no_common_version",
+  "$spec": "VLP v1.0 §5.3 第 1 条、§1.5",
+  "$summary": "无共同版本：对端仅支持 ALP 或双方没有共同支持的 VLP 版本。消费方报告协议不兼容，不调用旧的导出、状态回写或模型拉取接口。",
+  "$polarity": "negative",
+  "registered": {
+    "instance_id": "site-legacy",
+    "address": "https://192.168.1.33",
+    "role": "producer"
+  },
+  "reconnect": {
+    "address": "https://192.168.1.33",
+    "server": {
+      "instance_id": "site-legacy",
+      "role": "producer",
+      "protocol_versions": ["1.1"],
+      "capabilities": {
+        "catalog": {"max_page_size": 100},
+        "assets": {},
+        "sync": {}
+      }
+    }
+  },
+  "consumer_versions": ["1.0"],
+  "expected": {
+    "outcome": "version_mismatch",
+    "consumer_behavior": "no_legacy_fallback",
+    "identity_changed": false,
+    "common_versions": [],
+    "legacy_alp_interfaces_called": false,
+    "error_code": "version_mismatch"
+  }
+}

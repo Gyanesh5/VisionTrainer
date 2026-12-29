@@ -1,0 +1,15 @@
+{
+  "$purpose": "kit/access.py 参考模型的策略样例：按工位全部任务授权（site_all_tasks，§4.3 范围粒度裁决）——现有及未来新增任务均在范围内，不限时间窗，不跨工位。",
+  "instance_id": "site-a",
+  "grants": {
+    "trainer-main": {
+      "kind": "site_all_tasks",
+      "site_id": "site-a"
+    }
+  },
+  "task_of_resource": {
+    "res-a-0001": "task-a",
+    "res-b-0001": "task-b",
+    "res-new-0001": "task-brand-new"
+  }
+}

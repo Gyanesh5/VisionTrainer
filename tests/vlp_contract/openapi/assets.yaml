@@ -1,0 +1,272 @@
+openapi: 3.1.0
+info:
+  title: VLP 资源（assets）机读契约
+  version: 1.0.0-draft
+  description: |
+    VLP v1.0 **评审草案**的资源能力机读定义（introduce-vlp 任务 3.1–3.3；spec §7）。
+    尚未冻结（spec §11.2）：端点路径、Range 头细节与续传握手均为讨论稿，实现仓 MUST NOT 据此宣称支持 VLP。
+
+    纪律：字段名以 vlp/spec.md 为准；正文与本文冲突时先修正文再改本文，本文 MUST NOT 私自扩义。
+
+    语义要点（正文权威）：
+    - 四态 MUST 可区分（§7.1）：`available` / `pending`（记录可见、图片仍在异步写入）/ `write_failed` /
+      `expired`。写入失败与保留期届满 MUST 可区分，不得吞并为一个「不可用」。
+    - 预览不代替原图（§7.1）：缩略图仍可读而原图过期时，预览仍标 `kind=thumbnail`；请求原图返回
+      `expired`；消费方 MUST NOT 把预览视为已取得原图。
+    - 逐项归因（§7.2）：批量结果 MUST 能对照请求标识逐项判定；部分不可用时可用项照常交付，
+      不可用项逐项给原因；消费方 MUST 能只重试待就绪项，MUST NOT 把批次记为全部取得。
+    - 读取无副作用（§7.2）：读取 MUST NOT 改变资源的保留期或后续可读性。
+    - 完整性先于保存（§7.3）：长度与校验值都核对通过后才标已保存；单有索引或缩略图不算。
+    - 续传绑定版本（§7.3，可选能力）：各段 MUST 来自同一资源版本；无法提供相同版本时消费方
+      MUST NOT 拼接；未声明续传能力时消费方 MUST 以整文件重试。
+    - 过载（§7.3）：服务方 MAY 限制页大小、并发与带宽；过载 MUST 返回可重试状态（429），
+      MUST NOT 让生产判定等待远端读取。
+    - 服务方 MUST NOT 返回可用于越权下载的地址（§4.2）：资源经本端点按标识读取。
+    - 传输保护（§4.3 已关闭）：仅 HTTPS 并校验服务端身份（§4.4）。
+    - 认证交换格式（§4.3 凭据形式）**未决**：见 `info.x-auth-exchange`。本文件故意不含
+      `securitySchemes` 与 `security`，理由同 discovery.yaml。
+  x-auth-exchange:
+    status: unresolved
+    decided-by: 人工裁决（spec §4.3「通道层凭据形式」）
+    candidates: [pre-shared-token, password-for-session-token, mutual-tls, hmac-signed-url]
+    recommendation: 见 openspec/changes/introduce-vlp/design.md 决策 7（不构成裁决）
+    note: 界面密码不等于线上鉴权格式。裁决前 securitySchemes 与 security 故意缺省；实现 MUST NOT 据此放行匿名请求。
+servers:
+  - url: "https://{host}"
+    description: 推理端基址（训练端 → 推理端读取路径）。仅 HTTPS；主机名或 IP 由连接配置给出。
+    variables:
+      host:
+        default: "vlp.invalid"
+    x-tls-server-identity:
+      verify: true
+      description: 消费方 MUST 校验服务端证书；信任根由部署工具下发（§4.4）；校验失败不得降级为明文。
+tags:
+  - name: 资源
+paths:
+  /v1/resources/{resource_id}:
+    get:
+      tags: [资源]
+      operationId: getResource
+      summary: 按标识读取单项资源（spec §7.2）
+      description: |
+        返回字节流与描述头。非可用状态以公共错误码逐项表达：`not_ready`（待就绪，可重试）、
+        `write_failed`、`expired`。范围外标识按 forbidden 拒绝，不泄露存在性（§4.2）。
+        读取 MUST NOT 改变保留期（§7.2）。
+      parameters:
+        - $ref: "#/components/parameters/ResourceId"
+        - $ref: "#/components/parameters/IfMatchVersion"
+      responses:
+        "200":
+          $ref: "#/components/responses/ResourceBytes"
+        "206":
+          $ref: "#/components/responses/ResourceBytesPartial"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "./common.yaml#/components/responses/Forbidden"
+        "404":
+          $ref: "./common.yaml#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/NotReady"
+        "410":
+          $ref: "./common.yaml#/components/responses/Expired"
+        "412":
+          $ref: "#/components/responses/VersionMismatch"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/WriteFailed"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/resources:batch:
+    post:
+      tags: [资源]
+      operationId: getResourcesBatch
+      summary: 批量读取（spec §7.2）
+      description: |
+        以 POST 承载批量**读取**：请求体是标识清单，不产生任何写副作用（§7.2 读取不改保留期）。
+        响应 MUST 对照请求标识逐项给出结果；重复标识各计一项。部分不可用时可用项照常交付，
+        不可用项逐项带 code。消费方 MUST NOT 把该批次记为全部取得。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BatchRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/BatchResult"
+        "400":
+          $ref: "./common.yaml#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "./common.yaml#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+components:
+  parameters:
+    ResourceId:
+      name: resource_id
+      in: path
+      required: true
+      description: 来源内稳定的资源标识（§7.1）。
+      schema:
+        type: string
+        minLength: 1
+    IfMatchVersion:
+      name: If-Match
+      in: header
+      required: false
+      description: |
+        续传时携带已接收部分的资源版本（`resource.version`）。服务方无法提供相同版本时返回 409/412，
+        消费方 MUST NOT 拼接（§7.3）。具体头字段为讨论稿。
+      schema:
+        type: string
+        minLength: 1
+  responses:
+    ResourceBytes:
+      description: 完整资源字节；头里带描述（长度、sha256、版本、kind）
+      headers:
+        X-VLP-Resource-Version:
+          $ref: "#/components/headers/ResourceVersion"
+        X-VLP-Resource-Sha256:
+          $ref: "#/components/headers/ResourceSha256"
+        X-VLP-Resource-Kind:
+          $ref: "#/components/headers/ResourceKind"
+        Content-Length:
+          schema:
+            type: integer
+            minimum: 0
+      content:
+        application/octet-stream:
+          schema:
+            type: string
+            format: binary
+    ResourceBytesPartial:
+      description: 续传分段（206）；与已接收部分同版本（§7.3）
+      headers:
+        X-VLP-Resource-Version:
+          $ref: "#/components/headers/ResourceVersion"
+        Content-Range:
+          schema:
+            type: string
+      content:
+        application/octet-stream:
+          schema:
+            type: string
+            format: binary
+    NotReady:
+      description: 暂未就绪（code=not_ready；记录可见、图片仍在异步写入）；可重试。写入失败与过期另用 500 / 410 区分（spec §7.1）
+      content:
+        application/json:
+          schema:
+            $ref: "./../schemas/error.schema.json"
+    VersionMismatch:
+      description: 无法提供与已接收部分相同的版本（code=version_mismatch）；消费方 MUST NOT 拼接，须整文件重取或报告原版本不可用（spec §7.3）
+      content:
+        application/json:
+          schema:
+            $ref: "./../schemas/error.schema.json"
+    WriteFailed:
+      description: 写入失败（code=write_failed）；与 expired 可区分（spec §7.1）
+      content:
+        application/json:
+          schema:
+            $ref: "./../schemas/error.schema.json"
+    BatchResult:
+      description: 批量结果：逐项归因
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/BatchResult"
+    PayloadTooLarge:
+      description: 批次超出服务方限制（code=rate_limited 或 bad_request；spec §7.3）；不记为全部取得
+      content:
+        application/json:
+          schema:
+            $ref: "./../schemas/error.schema.json"
+    Error:
+      description: 公共错误（spec §4.2）
+      content:
+        application/json:
+          schema:
+            $ref: "./../schemas/error.schema.json"
+    Unauthorized:
+      description: 凭据缺失或无效（code=unauthorized）；具体凭据形式随 spec §4.3 裁决确定
+      content:
+        application/json:
+          schema:
+            $ref: "./../schemas/error.schema.json"
+    RateLimited:
+      description: 过载可重试（code=rate_limited；spec §7.3）
+      content:
+        application/json:
+          schema:
+            $ref: "./../schemas/error.schema.json"
+    Unavailable:
+      description: 服务暂不可用；不构成身份变化或撤权判定
+      content:
+        application/json:
+          schema:
+            $ref: "./../schemas/error.schema.json"
+  headers:
+    ResourceVersion:
+      description: 资源版本；续传各段 MUST 相同（spec §7.3）
+      schema:
+        type: string
+        minLength: 1
+    ResourceSha256:
+      description: 字节的 SHA-256（小写十六进制）；消费方核对后才标已保存（spec §7.3）
+      schema:
+        $ref: "./../schemas/resource.schema.json#/$defs/sha256"
+    ResourceKind:
+      description: 资源种类；缩略图可读而原图过期时仍标 thumbnail（spec §7.1）
+      schema:
+        type: string
+        enum: [full, crop, thumbnail]
+  schemas:
+    ResourceId:
+      $ref: "./../schemas/resource.schema.json#/$defs/id"
+    BatchRequest:
+      type: object
+      additionalProperties: false
+      required: [resource_ids]
+      properties:
+        resource_ids:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          description: 请求标识清单；重复标识各计一项（§7.2 逐项判定）。
+          items:
+            $ref: "#/components/schemas/ResourceId"
+    BatchResult:
+      type: object
+      additionalProperties: false
+      required: [items]
+      description: 每个请求标识各一项结果（§7.2）。可用项照常交付；不可用项带 code。消费方 MUST NOT 把该批次记为全部取得。
+      properties:
+        items:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            additionalProperties: false
+            required: [resource_id, status]
+            properties:
+              resource_id:
+                $ref: "#/components/schemas/ResourceId"
+              status:
+                $ref: "./../schemas/resource.schema.json#/$defs/status"
+              descriptor:
+                $ref: "./../schemas/resource.schema.json"
+              code:
+                description: 不可用原因（公共错误码）；可用项 MUST 省略
+                $ref: "./../schemas/error.schema.json#/properties/code"
+              retryable:
+                type: boolean
+                description: 是否值得原样重试：待就绪为 true；写入失败与过期为 false（§7.2）

@@ -25,6 +25,10 @@ DEFAULTS: dict = {
     "agent": {"prune_enabled": True, "prune_delta": 0.05, "provider": "llm",
               "budget_round_seconds": 0, "budget_total_tokens": 0,
               "context_budget_chars": 0},
+    # VLP 训练端（ADR 0021）：instance_id 是独立于地址与显示名的实例标识（VLP §2.2），未配置时
+    # /v1 面全部 503（不伪造身份）；public_base_url 仅供发布产物 url 前缀（仅 HTTPS），未配置则产物
+    # 不带 url。两键都只能手改文件、重启生效——身份不得经 Web 运行期改写，故不进 EDITABLE。
+    "vlp": {"instance_id": "", "public_base_url": ""},
 }
 
 # 接口/设置页可改键白名单；库外其余键（如 training.db_url）只能手改文件
