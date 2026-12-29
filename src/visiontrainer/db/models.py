@@ -11,7 +11,7 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, UniqueConstraint, create_engine, func, inspect
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, create_engine, func, inspect
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
@@ -243,6 +243,68 @@ class RuntimeSetting(Base):
     key: Mapped[str] = mapped_column(String(100), primary_key=True)
     value: Mapped[str] = mapped_column(String(500), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=_now)
+
+
+class VlpRelease(Base):
+    """VLP 发布记录（ADR 0021；契约 release.schema.json）：训练端对外提供某模型版本的权重与运行描述。
+
+    与 ``ModelRelease``（ALP 拉包账目，只增不改）分立：VLP 发布有五态状态机与修订号，权重与清单
+    不可原位替换、策略与状态按修订变化。身份五级：model_family_id / model_id / model_version_id /
+    release_id / 各产物 artifact_id（artifacts JSON）。血缘 lineage 按 base_model_status 三值
+    （present / none / unknown）表达，明确无基线与基线缺失分开。package_dir 存不可变包字节
+    （manifest.yaml + 权重），physical 丢失不删账目。
+    """
+
+    __tablename__ = "vlp_releases"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    release_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    model_family_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    model_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    model_version_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("runs.id"), index=True)
+    # 冗余 run_uid（同 ModelRelease 口径）：Run 行被放行删除后记录仍可对账
+    run_uid: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    deployment_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    state: Mapped[str] = mapped_column(String(16), nullable=False, default="draft", index=True)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    package_dir: Mapped[str] = mapped_column(String(1024), nullable=False)
+    # 产物清单（契约 release.artifacts 同形，不含 url——url 随响应现算，与账目分离）
+    artifacts: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    lineage: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    target: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    # null = 明确缺失（契约 nullable_string：MUST NOT 以空串或省略键代替）
+    evaluation: Mapped[str | None] = mapped_column(Text, nullable=True)
+    training_source: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # 撤回事实 {reason, withdrawn_at}：撤回后仍 MUST 可查；归档不清除
+    withdrawal: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    replaced_by_release_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # 失效标注（票 126 同口径）：所属 Run 被放行删除的时刻；None=在账有效
+    invalidated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # 包已清理标注：仅归档后允许清理物理产物；账目本体不动
+    cleared_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=_now)
+
+
+class VlpReleaseEvent(Base):
+    """VLP 发布的修订账本（ADR 0021）：每次状态或策略变化一行——修订号、前后状态、原因、操作者、时间。
+
+    「每次变更可追踪修订、时间和原因」（openspec evaluate-and-publish-models 设计）；推理端经详情
+    读到的 revision 与本表最大 revision 一致。
+    """
+
+    __tablename__ = "vlp_release_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    release_id: Mapped[str] = mapped_column(String(64), index=True)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    from_state: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    to_state: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)  # create / transition / target
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    actor: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
 SCHEMA_VERSION = 6  # 遗迹值（票 104）：与 baseline 种子行对应，结构演进自此走 Alembic，不再递增

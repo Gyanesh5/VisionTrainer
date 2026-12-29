@@ -62,8 +62,13 @@ def _default_test_infer_entry() -> str:
     return str(__import__("pathlib").Path(__file__).parent / "training" / "test_infer_entry.py")
 
 
-def create_app(cfg: dict | None = None, serve_frontend: bool = True) -> FastAPI:
-    """构建应用（可注入配置；测试传 stub 训练环境，serve_frontend=False 跳过 SPA 挂载）。"""
+def create_app(cfg: dict | None = None, serve_frontend: bool = True, *,
+               vlp_authenticator=None, vlp_policy=None) -> FastAPI:
+    """构建应用（可注入配置；测试传 stub 训练环境，serve_frontend=False 跳过 SPA 挂载）。
+
+    ``vlp_authenticator`` / ``vlp_policy``：VLP 服务面（``/v1``，ADR 0021）的认证器与分发范围策略。
+    凭据形式与反向分发身份属 VLP spec §4.3 未决项，缺省 fail-closed（未配置即数据读取 401）。
+    """
     cfg = cfg or load_config()
     training = cfg.get("training", {})
     settings = ManagerSettings(
@@ -109,6 +114,15 @@ def create_app(cfg: dict | None = None, serve_frontend: bool = True) -> FastAPI:
     app.state.manager = manager
     app.state.cfg = cfg  # 自检等系统域按注入配置而非盘上 config.toml（测试可注入）
     set_manager(manager)
+
+    # VLP 服务面（ADR 0021）：独立子应用挂 /v1（契约路径前缀），只有发现 + 分发四个 GET、无写入口、独立异常处理，
+    # 与 /api 管理面隔离；须在 SPA 兜底路由之前挂载（后者是 /{path} 通配，后注册会被遮蔽）
+    from .api.vlp import create_vlp_app
+    from .vlp import PREFIX
+
+    vlp_app = create_vlp_app(manager=manager, cfg=cfg, authenticator=vlp_authenticator, policy=vlp_policy)
+    app.mount(PREFIX, vlp_app)
+    app.state.vlp_app = vlp_app  # 接点：裁决后在此挂认证器 / 分发策略（app.state.vlp_app.state.vlp_*）
 
     @app.get("/favicon.ico", include_in_schema=False)
     async def favicon() -> FileResponse:
