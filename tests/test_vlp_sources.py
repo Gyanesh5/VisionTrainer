@@ -81,3 +81,43 @@ def test_busy_and_offline_are_isolated_from_other_sources():
     p.handle = offline
     assert first.sync()["status"] == "offline"
     assert len(first.observations("project1")) == 1
+
+
+def test_checkpoint_restart_scope_and_expiry(tmp_path):
+    p = FakeProducer()
+    p.upsert("a")
+    opts = dict(storage_dir=tmp_path, grant_id="grant1")
+    assert source(p, **opts).sync()["count"] == 1
+    p.calls.clear()
+    restored = source(p, **opts)
+    assert restored.summary()["status"] == "local"
+    p.upsert("b")
+    assert restored.sync()["count"] == 2
+    assert [path for path, _ in p.calls] == ["/v1/discovery", "/v1/sync/changes"]
+    assert source(p, storage_dir=tmp_path, grant_id="other").summary()["count"] == 0
+    assert source(p, expires_at=datetime.now(timezone.utc), **opts).summary()["count"] == 0
+    assert source(p, **opts).summary()["count"] == 0
+
+
+def test_periodic_and_disabled(tmp_path):
+    from threading import Event
+    p = FakeProducer()
+    seen = Event()
+    original = p.handle
+
+    def notify(request):
+        seen.set()
+        return original(request)
+
+    p.handle = notify
+    s = source(p, storage_dir=tmp_path, grant_id="grant1")
+    s.configure("off", 300, "metadata", {})
+    s.sync()
+    assert not seen.is_set()
+    s.start()
+    try:
+        s.configure("periodic", 300, "original", {"task-a": "metadata"})
+        assert seen.wait(3)
+    finally:
+        s.stop()
+    assert source(p, storage_dir=tmp_path, grant_id="grant1").summary()["settings"]["mode"] == "periodic"

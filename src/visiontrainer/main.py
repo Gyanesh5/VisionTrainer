@@ -105,6 +105,8 @@ def create_app(cfg: dict | None = None, serve_frontend: bool = True, *,
         selfcheck_result = run_selfcheck(cfg)
         app.state.selfcheck = selfcheck_result
         log_summary(selfcheck_result)
+        for source in sources.values():
+            source.start()
         try:
             if mcp_sub is not None:
                 async with mcp_sub.lifespan(app):
@@ -112,6 +114,8 @@ def create_app(cfg: dict | None = None, serve_frontend: bool = True, *,
             else:
                 yield
         finally:
+            for source in sources.values():
+                source.stop()
             tuner.shutdown_all(manager)  # 关停循环线程：孤儿线程会跨会话决策/烧配额
 
     app = FastAPI(title="VisionTrainer", version="0.1.0", lifespan=lifespan)
