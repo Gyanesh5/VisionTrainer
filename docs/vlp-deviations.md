@@ -4,7 +4,7 @@
 
 ## 角色与范围
 
-训练端在 VLP 中的两条路径（spec §1.4）：**服务面**（推理端 → 训练端：发现 + 分发，`/v1`）与**消费端**（训练端 → 推理端：发现协商 + 目录 / 资源 / 同步，`visiontrainer.vlp.client` / `sync`）。本批（VLP 批次 1）交付服务面全量与消费端的协议层；来源登记、本地索引落库、资产持有与连接页属 `connect-vlp-sources` 2.x（依赖资产域），另批。
+训练端在 VLP 中的两条路径（spec §1.4）：**服务面**（推理端 → 训练端：发现 + 分发，`/v1`）与**消费端**（训练端 → 推理端：发现协商 + 目录 / 资源 / 同步，`visiontrainer.vlp.client` / `sync`）。本批（VLP 批次 1）交付服务面全量与消费端的协议层；第二批已支持宿主显式登记、手动同步及内存索引；本地索引落库、资产持有与连接页属 `connect-vlp-sources` 2.x（依赖资产域），另批。
 
 ## 待用户裁决（spec §4.3，本仓缺省关闭）
 
@@ -37,7 +37,7 @@
 | 5 | 训练平台 | 发布产物 `url` 只在配置 `vlp.public_base_url`（仅 HTTPS）时带出；未配置时产物不带 url | 消费方仍可按 `artifact_id` 经端点下载（契约 url 为可选字段） |
 | 6 | 训练平台 | 模型族 / 模型 / 版本身份由工程师**显式声明**（`POST /api/v1/vlp/releases`），不从文件名或部署目录推断（spec §2.2「族归属由显式声明确定」） | 血缘「只提供建议」的 UI 随发布页另批 |
 | 7 | 训练平台 | `runtime.shapes` 只在导出图出现符号维时声明；本导出链 `dynamic=False`，通常无动态维 | 动态导出须显式声明合法范围，否则推理端拒绝（契约 runtime.shapes 说明） |
-| 8 | 训练平台 | 消费端 `SyncState` 为纯内存状态（持久化钩子空实现）；来源登记、检查点落库、离线浏览随 `connect-vlp-sources` 2.2 / 2.4 另批 | 接入资产域时落 `vlp_sources` / 索引 / 检查点表 |
+| 8 | 训练平台 | 消费端 `SyncState` 为纯内存状态（持久化钩子空实现）；持久登记、检查点落库、跨进程离线浏览随 `connect-vlp-sources` 2.2 / 2.4 另批 | 接入资产域时落 `vlp_sources` / 索引 / 检查点表 |
 
 ## 交叉验证证据（spec §11.2 条件 4，训练端半边）
 
@@ -47,12 +47,23 @@
 | 服务面合约 | `tests/test_vlp_distribution.py`：每个 `/v1` 响应按 release / manifest / error Schema 校验；五态全链路；草稿 404、撤回 / 归档 410、非法迁移 409、匿名 401、策略缺省 403 |
 | 消费端合约 | `tests/test_vlp_client.py` / `test_vlp_sync.py`：替身推理端回 wire 形状，2xx 响应按 page / changes / discovery Schema 校验，错误体按 error Schema 校验 |
 | 跨仓 HTTP 实测 | `tests/test_vlp_cross_repo_http.py`（可选，本机有 vrtoolkit 检出时运行）：uvicorn 真实起 `/v1` 面，httpx 取发现 / 清单 / 详情 / 产物，喂给 f104c1fa 的 `kit.negotiate` / `kit.distribution`（ReleaseCatalog、detail、admit、check_package）——推理端参照模型接受训练端发出的形状 |
-| 对端交叉 | **未开始**：VisionMonitor 的 VLP 面（其 openspec 3.1–3.6 工位只读服务、4.1–4.6 发布与运行保护）尚未开工；双方须以同一契约提交各自跑通后记录版本与提交号 |
+| 来源管理 | `tests/test_vlp_sources.py` 验证重复登记拒绝、换站停止、无共同版本、过期与离线、同源跨项目以及单站忙碌隔离 |
+| 对端交叉 | `tests/test_vlp_cross_app_e2e.py` 以两个 VisionMonitor 进程实测 HTTPS，记录见下 |
+
+### 正向 HTTPS 联调
+
+训练端 `ab93aeb3dee6933f2a3eb68a6c204690cba7b1ac`，推理端 `334a28c3f8ffa242d244021bbbd1e1735d76dc3a`（#275，与 a3684a9 同树），契约 f104c1fa。两个独立工位使用 127.0.0.1 随机端口和临时目录 site、other/site，分别签发本地 CA，测试认证仅用 x-test-caller。系统根、无关 CA 与 HTTP 均被拒绝。
+
+- 两站同一任务各 7 条，7 个重复标识按来源得到 14 条；一站停机，另一站继续同步。同一站映射到两个项目后读到同一组观测。
+- 全目录 3 页共 9 条，迟到图片和新增记录后 12 条，清理原图保留过期描述。资源长度与摘要核对通过，版本不匹配 412。
+- 未认证 401，范围外 403，他人游标被拒。授权缩小后旧游标失效，重建剩 10 条并提示缺口。同根重启后原游标续接。完整游标分页兼容偏差见 C7、C8。
+
+复跑时指定 `VLP_VISIONMONITOR_PATH` 为含上述提交与 Python 3.10 .venv 的本地检出，安装 openssl，执行 `.venv/bin/python -m pytest -n0 -q -rs tests/test_vlp_cross_app_e2e.py`。可设 `VLP_EVIDENCE_DIR` 保存 JSON。CI 缺跨仓环境时跳过，常规同步与宿主测试由 backend job 执行。运行时未引入未发布的 vrtoolkit 包。真实凭据、反向分发、生产负载和未声明的分段续传、反馈不在此次实测范围内。
 
 ## 后续适配项
 
-1. 凭据形式与反向分发身份裁决后：实现 Authenticator / DistributionPolicy 并注入；补两台隔离工位（同址换站、跨站重复标识、同源多项目读取）联调。
-2. `connect-vlp-sources` 2.x：来源登记与实例标识核对、本地索引落库、按来源 / 授权 / 查询范围独立保存进度、失权隔离、手选与批量持有（依赖资产域）。
+1. 凭据形式与反向分发身份裁决后：实现 Authenticator / DistributionPolicy 并注入；补生产身份下的同址换站和反向分发联调。
+2. `connect-vlp-sources` 2.x：持久登记、本地索引落库、按来源 / 授权 / 查询范围独立保存进度、失权隔离、手选与批量持有（依赖资产域）。
 3. `evaluate-and-publish-models` 2.2 余项：多权重发布（fp16 / int8）与推理端按本机能力选择；2.5 余项：归档后按引用核对清理。
 4. 发布页与来源页 UI（React SPA）：发布状态迁移、目标准入编辑、缺口提示；`frontend/src/api/` 适配层加 `vlpApi`。
 5. 旧链路退役（3.1）：VisionMonitor VLP 面就绪并交叉验证通过后，停用 producer_pull / producer_writeback / 签名 URL 拉包及其设置与自检项，更新迁移说明。

@@ -2,8 +2,8 @@
 
 ## 1. 接入与浏览
 
-- [ ] 1.1 锁定 vrtoolkit 的 VLP 版本并更新接入说明。用模拟服务测试发现、身份变化、无共同版本和凭据脱敏，核对单端故障不阻塞其他来源。
-  <!-- 进行中：版本锁定 f104c1fa（tests/vlp_contract/PIN.json）；发现 / 身份变化 / 无共同版本 / 缺可选续传四组协商由输入算出并与契约正反例对账（test_vlp_discovery 24 项）；消费端客户端仅 HTTPS、恒校验服务端、日志不含凭据与查询串（test_vlp_client::test_client_logs_never_contain_credentials_or_query）；接入说明见 docs/api.md「VLP 训练端」与 docs/vlp-deviations.md；多来源登记与「单端故障不阻塞其他来源」随 1.2 / 2.x -->
+- [x] 1.1 锁定 vrtoolkit 的 VLP 版本并更新接入说明。用模拟服务测试发现、身份变化、无共同版本和凭据脱敏，核对单端故障不阻塞其他来源。
+  <!-- 版本锁定 f104c1fa（tests/vlp_contract/PIN.json）；发现 / 身份变化 / 无共同版本 / 缺可选续传四组协商由输入算出并与契约正反例对账（test_vlp_discovery 24 项）；消费端客户端仅 HTTPS、恒校验服务端、日志不含凭据与查询串（test_vlp_client::test_client_logs_never_contain_credentials_or_query）；接入说明见 docs/api.md「VLP 训练端」与 docs/vlp-deviations.md；宿主显式登记及单站故障隔离见 test_vlp_sources、test_vlp_cross_app_e2e -->
 - [ ] 1.2 实现显式多对多映射与统一图库，补 API 文档及组件测试。验证临时浏览不建立持久资产、同名工位任务可区分、血缘建议不会自行绑定。
 
 ## 2. 索引与资产
@@ -19,4 +19,5 @@
 ## 3. 切换与联调
 
 - [ ] 3.1 退役旧拉包和训练状态回写调用、重放入口及设置，更新自检和迁移说明。回归历史来源查询和训练成功后零回写。
-- [ ] 3.2 与两套同版 VisionMonitor 隔离实例联调，保存版本和对账记录，覆盖停用一站、跨站重复标识和同源多项目读取。
+- [x] 3.2 与两套同版 VisionMonitor 隔离实例联调，保存版本和对账记录，覆盖停用一站、跨站重复标识和同源多项目读取。
+  <!-- 版本和对账记录见 docs/vlp-deviations.md「正向 HTTPS 联调」。 -->
