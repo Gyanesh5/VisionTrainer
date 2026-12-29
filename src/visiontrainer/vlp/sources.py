@@ -1,4 +1,4 @@
-"""本机手动同步。连接和调用方由宿主显式登记；管理请求无法指定远端地址或凭据。"""
+"""本机来源同步。连接和调用方由宿主显式登记；管理请求无法指定远端地址或凭据。"""
 
 from __future__ import annotations
 
@@ -132,6 +132,18 @@ class Source:
         finally:
             self._lock.release()
 
+    def inventory(self):
+        with self._lock:
+            if self._expired():
+                self._isolate("grant_expired")
+            if not self.store or not self._state:
+                return []
+            cached, held = self.store.inventory()
+            return [dict(resource_id=r["resource_id"], task_id=r["task_id"], kind=r["kind"],
+                         status=r["status"], observation_id=obs["observation_id"],
+                         cached=r["resource_id"] in cached, held=(r["resource_id"], r.get("sha256")) in held)
+                    for obs, r in self._resources()]
+
     def sync(self, *, automatic=False) -> dict:
         if not self._lock.acquire(blocking=False):
             return {"instance_id": self.instance_id, "status": "syncing"}
@@ -152,6 +164,11 @@ class Source:
                         self._isolate(result.outcome)
                         return self._summary()
                     state = deepcopy(self._state) or SyncState(self.instance_id, self._caller, set(self._bindings))
+                    if state.narrowed_out and state.narrowed_out.intersection(
+                        task["task_id"] for task in client.list_tasks()
+                    ):
+                        state.rebuild_baseline(client, recoverable_from=state.checkpoint,
+                                               old_position=state.checkpoint)
                     state.catch_up(client)
                     if self._expired():
                         self._isolate("grant_expired")
@@ -159,7 +176,8 @@ class Source:
                         self._state = state
                         self._status = "synced"
                         self._updated = datetime.now(timezone.utc).isoformat()
-                        self._save()
+                        if self.store:
+                            self._cache(client)
             except VlpTransportError:
                 self._status = "offline"
             except (VlpError, SyncError) as exc:
@@ -169,3 +187,99 @@ class Source:
             return self._summary()
         finally:
             self._lock.release()
+
+    def _resources(self):
+        for obs in self._state.index.values():
+            for r in obs.get("resources", []):
+                if r["task_id"] != obs["task_id"] or r["observation_id"] != obs["observation_id"]:
+                    raise VlpProtocolError("资源归属不一致")
+                yield obs, r
+
+    def _download(self, client, r, *, context=None):
+        rid, digest = r["resource_id"], r.get("sha256")
+        if r["status"] != "available":
+            return r["status"]
+        if not digest or not r.get("version"):
+            return "metadata_missing"
+        data = self.store.read(rid, digest) if context is None else None
+        got_download = data is None
+        if got_download:
+            if self._expired():
+                raise VlpError("forbidden", "授权到期")
+            try:
+                got = client.fetch_resource(rid, if_match=r["version"])
+            except VlpError as exc:
+                if exc.code in ("forbidden", "unauthorized"):
+                    raise
+                return exc.code
+            except VlpTransportError:
+                return "offline"
+            if got.version != r["version"]:
+                return "version_mismatch"
+            if not got.verified or got.sha256 != digest or got.kind != r["kind"]:
+                return "integrity_error"
+            data = got.data
+        if len(data) != r.get("size_bytes"):
+            return "integrity_error"
+        if self._expired():
+            raise VlpError("forbidden", "授权到期")
+        if got_download:
+            self.store.save_bytes(r, data, context=context)
+        return "held" if context else "cached"
+
+    def _cache(self, client):
+        wanted = {"metadata": (), "thumbnail": ("thumbnail",), "original": ("full", "crop")}
+        settings = self._settings
+        resources = [r for obs, r in self._resources()
+                     if r["kind"] in wanted[settings["overrides"].get(obs["task_id"], settings["detail"])]
+                     and r["status"] in ("available", "pending")]
+        self._state.pending_downloads = {r["resource_id"] for r in resources}
+        self._save()
+        for r in resources:
+            if self._stop.is_set():
+                break
+            if self._download(client, r) == "cached":
+                self._state.pending_downloads.discard(r["resource_id"])
+        self._save()
+
+    def hold(self, ids):
+        with self._lock:
+            if self._expired():
+                self._isolate("grant_expired")
+            if not self.store or not self._state or self._settings["mode"] == "off":
+                return {rid: "unavailable" for rid in ids}
+            resources = {r["resource_id"]: (obs, r) for obs, r in self._resources()}
+            result = {}
+            try:
+                with self._connect() as client:
+                    server = client.discover()
+                    if validate_discovery(server) or server["role"] != "producer" or not negotiate(
+                        registered={"instance_id": self.instance_id}, server=server
+                    ).ok:
+                        raise VlpError("identity_changed", "连接核验失败")
+                    for rid in ids:
+                        if rid not in resources:
+                            result[rid] = "not_found"
+                            continue
+                        obs, r = resources[rid]
+                        if r["kind"] not in ("full", "crop"):
+                            result[rid] = "preview_only"
+                            continue
+                        # 复核当前授权和版本，不能仅凭旧缓存取得资产。
+                        result[rid] = self._download(client, r, context=obs)
+            except VlpError as exc:
+                self._isolate(exc.code)
+                return {rid: result.get(rid, exc.code) for rid in ids}
+            except (VlpTransportError, VlpProtocolError):
+                return {rid: result.get(rid, "unavailable") for rid in ids}
+            return result
+
+    def media(self, rid):
+        with self._lock:
+            if self._expired():
+                self._isolate("grant_expired")
+            if self.store and self._state:
+                for _, r in self._resources():
+                    if r["resource_id"] == rid and r["status"] == "available":
+                        return self.store.read(rid, r.get("sha256"))
+        return None

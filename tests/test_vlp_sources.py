@@ -121,3 +121,56 @@ def test_periodic_and_disabled(tmp_path):
     finally:
         s.stop()
     assert source(p, storage_dir=tmp_path, grant_id="grant1").summary()["settings"]["mode"] == "periodic"
+
+
+def test_cache_and_hold_survive_separately(tmp_path, datasets_root):
+    p = FakeProducer()
+    for oid in ("a", "b", "c"):
+        p.upsert(oid)
+        p.make_available("res-" + oid, oid.encode())
+        p.upsert(oid)
+    p.resources["res-c"]["kind"] = "crop"
+    p.upsert("c")
+    p.blobs["res-b"] = b"bad"
+    p.upsert("pending")
+    opts = dict(storage_dir=tmp_path, grant_id="g")
+    s = source(p, **opts)
+    url = BASE + "/sources/"
+    with TestClient(create_app(cfg=vlp_cfg(tmp_path), vlp_sources=[s], serve_frontend=False)) as c:
+        settings = dict(mode="manual", interval=30, detail="metadata", overrides={"task-a": "original"})
+        query = {"instance_id": "site-a"}
+        assert c.put(url+"settings", params=query, json=settings).status_code == 200
+        assert c.put(url+"settings", params=query, json={**settings, "interval": 0}).status_code == 400
+        assert c.post(url+"sync", params=query).json()["pending"] == 2
+        assert c.get(url+"media", params=dict(query, resource_id="res-c")).content == b"c"
+        assert len(c.get(url+"resources", params=query).json()["items"]) == 4
+        ids = ["res-a", "res-b", "res-pending", "missing"]
+        assert c.post(url+"hold", params=query, json=ids).json()["results"] == dict(zip(
+            ids, ["held", "integrity_error", "pending", "not_found"]))
+        held = c.get(url+"held", params=query).json()["items"]
+        assert len(held) == 1
+        assert c.get(url+"held/media", params={**query, **held[0]}).content == b"a"
+    p.resource_expired("a")
+    restored = source(p, **opts)
+    restored.sync()
+    assert restored.media("res-a") is None
+    assert restored.store.read("res-a", p.resources["res-a"]["sha256"], held=True) == b"a"
+
+
+def test_preview_never_held_and_version_mismatch(tmp_path):
+    p = FakeProducer()
+    p.upsert("a")
+    p.make_thumbnail_only("res-a", b"thumb")
+    p.upsert("a")
+    s = source(p, storage_dir=tmp_path, grant_id="g")
+    s.sync()
+    assert s.media("res-a-thumb") == b"thumb"
+    assert s.hold(["res-a-thumb", "res-a"]) == {"res-a-thumb": "preview_only", "res-a": "expired"}
+    p.make_available("res-a", b"full")
+    p.upsert("a")
+    s.sync()
+    p.resources["res-a"]["version"] = "v2"
+    assert s.hold(["res-a"]) == {"res-a": "version_mismatch"}
+    p.status_override["res-a"] = 403
+    assert s.hold(["res-a"]) == {"res-a": "forbidden"}
+    assert source(p, storage_dir=tmp_path, grant_id="g").summary()["count"] == 0

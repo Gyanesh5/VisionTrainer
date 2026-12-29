@@ -66,3 +66,13 @@ class SourceStore:
                 db.execute("INSERT OR REPLACE INTO cache VALUES(?,?,?)", args)
             else:
                 db.execute("INSERT OR IGNORE INTO held VALUES(?,?,?,?)", (*args, json.dumps(context)))
+
+    def inventory(self):
+        with self.open() as db:
+            return ({row[0] for row in db.execute("SELECT id FROM cache")},
+                    set(db.execute("SELECT id,digest FROM held")))
+
+    def holdings(self):
+        with self.open() as db:
+            return [{"resource_id": rid, "sha256": digest, "observation_id": json.loads(context)["observation_id"]}
+                    for rid, digest, context in db.execute("SELECT id,digest,context FROM held ORDER BY rowid DESC")]
