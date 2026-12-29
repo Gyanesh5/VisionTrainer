@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://albert-robotics.github.io/vrtoolkit/vlp/schemas/cursor.schema.json",
+  "title": "VLP 同步游标",
+  "description": "VLP v1.0 评审草案的增量读取位置（spec §2.2「游标」、§4.2、§8.4）。游标 MUST 绑定来源实例、签发对象（调用方）、授权范围与查询条件；授权收窄后旧游标 MUST 失效；签发给其他调用方的游标 MUST NOT 被接受（不可经关联越权）。游标由服务方签发、消费方原样回传，消费方 MUST NOT 自行构造或改写。字段名以 vlp/spec.md 为准；position 的具体编码（序号 / 时间戳 / 不透明串）为讨论稿（§11.2）。caller 的取值如何与线上凭据对应属 spec §4.3 未决项，本文件只要求该字段存在且非空。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["instance_id", "caller", "scope", "query", "position"],
+  "properties": {
+    "instance_id": {
+      "$ref": "scope.schema.json#/$defs/site_id",
+      "description": "签发该游标的来源实例标识（spec §2.2）。消费方 MUST 按实例标识区分远端对象；同址换站后旧游标 MUST NOT 用于新实例（spec §5.2）。"
+    },
+    "caller": {
+      "type": "string",
+      "minLength": 1,
+      "description": "游标的签发对象：调用方标识。服务方 MUST 比对发起请求的调用方；不一致即 cursor_invalid（spec §4.2 不可经关联越权）。"
+    },
+    "scope": {
+      "$ref": "scope.schema.json",
+      "description": "签发时的授权范围。服务方收到游标时 MUST 比对该调用方的当前授权；收窄即 cursor_invalid（spec §8.4）。"
+    },
+    "query": {
+      "$ref": "#/$defs/query",
+      "description": "签发时的查询条件。范围与条件共同限定游标；更换来源或扩大同步范围时 MUST NOT 沿用不匹配的游标（spec §8.4）。"
+    },
+    "position": {
+      "type": "string",
+      "minLength": 1,
+      "description": "增量位置。编码为讨论稿；MUST NOT 单独依赖采集时间推进水位（spec §8.1）。"
+    }
+  },
+  "$defs": {
+    "query": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "同步查询条件。task_ids 为空或缺省表示范围全部任务；给出时 MUST 是 scope 的子集。",
+      "properties": {
+        "task_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "scope.schema.json#/$defs/task_id"
+          },
+          "description": "限定的任务清单；缺省表示范围全部任务。"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "instance_id": "site-a",
+      "caller": "trainer-main",
+      "scope": {
+        "kind": "task_list",
+        "site_id": "site-a",
+        "task_ids": ["task-a"]
+      },
+      "query": {
+        "task_ids": ["task-a"]
+      },
+      "position": "opq:d19f:42"
+    }
+  ]
+}

@@ -1,0 +1,507 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://albert-robotics.github.io/vrtoolkit/vlp/schemas/release.schema.json",
+  "title": "VLP 发布（release）",
+  "description": "VLP v1.0 评审草案的发布详情（spec §9.1 发布发现与详情、§9.5 身份与血缘、§10.3 发布状态）。分别标识模型族、模型、模型版本、发布与各产物；评估摘要、训练来源与完整血缘经详情提供，缺失 MUST 明确标示。状态五态；仅 published / deprecated 可带下载地址，draft 不对外可见，withdrawn / archived MUST NOT 再返回权重地址但获授权者仍可查身份、摘要、状态与撤回事实。字段名以 vlp/spec.md 为准。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "release_id",
+    "model_family_id",
+    "model_id",
+    "model_version_id",
+    "revision",
+    "state",
+    "created_at",
+    "artifacts",
+    "lineage",
+    "target"
+  ],
+  "properties": {
+    "release_id": {
+      "$ref": "#/$defs/id",
+      "description": "稳定发布标识。同一模型多次发布各有独立 release_id；详情与下载 MUST 指向选定版本，不因新发布而漂移（spec §9.1）。"
+    },
+    "model_family_id": {
+      "$ref": "#/$defs/id",
+      "description": "模型族（spec §9.5）。跨族教师 MUST NOT 改变学生归属。"
+    },
+    "model_id": {
+      "$ref": "#/$defs/id",
+      "description": "模型标识（spec §9.5）。"
+    },
+    "model_version_id": {
+      "$ref": "#/$defs/id",
+      "description": "模型版本标识（spec §9.5）。一个版本可多次发布。"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "策略与状态的修订号；权重与清单不可原位替换，策略与状态按修订变化（spec §10.3）。"
+    },
+    "state": {
+      "$ref": "#/$defs/state"
+    },
+    "created_at": {
+      "$ref": "observation.schema.json#/$defs/timestamp"
+    },
+    "artifacts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/artifact"
+      },
+      "description": "各产物（spec §9.5）。同一版本含多个权重时按产物分别定位不可变字节。"
+    },
+    "evaluation": {
+      "$ref": "#/$defs/nullable_string",
+      "description": "评估摘要（spec §9.1）。null = 明确缺失。"
+    },
+    "training_source": {
+      "$ref": "#/$defs/nullable_string",
+      "description": "训练来源（spec §9.1）。null = 明确缺失。"
+    },
+    "lineage": {
+      "$ref": "#/$defs/lineage"
+    },
+    "target": {
+      "$ref": "#/$defs/target",
+      "description": "目标准入（spec §10.4）。明确禁止优先于允许。"
+    },
+    "withdrawal": {
+      "$ref": "#/$defs/withdrawal",
+      "description": "撤回事实（spec §10.3）：已撤回或已归档后发现问题的追加撤回。撤回后仍 MUST 可查。"
+    },
+    "replaced_by_release_id": {
+      "$ref": "#/$defs/nullable_string",
+      "description": "弃用时提示的替代发布（spec §10.3 已弃用：提示替代风险）。"
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+    },
+    "nullable_string": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "description": "字符串或 null。null 表示「明确缺失」；MUST NOT 以空串或省略键代替（spec §9.1）。"
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "draft",
+        "published",
+        "deprecated",
+        "withdrawn",
+        "archived"
+      ],
+      "description": "draft=草稿（不对外可见、不可上线）；published=已发布（获授权者可查可下载）；deprecated=已弃用（可查可下载，提示替代风险；不新增上线）；withdrawn=已撤回（可查原因，不再下载）；archived=已归档（仅查账目与撤回记录，停止分发）。迁移：草稿经人工发布；已发布可弃用或撤回；弃用后仍可撤回；弃用或撤回后才归档；恢复分发 MUST 创建新发布（spec §10.3）。"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "artifact_id",
+        "kind",
+        "path",
+        "format",
+        "precision",
+        "sha256",
+        "size_bytes"
+      ],
+      "properties": {
+        "artifact_id": {
+          "$ref": "#/$defs/id",
+          "description": "产物标识（spec §9.5）。按来源、发布与产物定位不可变字节。"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "weights",
+            "manifest",
+            "device_product"
+          ],
+          "description": "weights=权重；manifest=声明式清单；device_product=设备产物（绑定源权重、目标硬件、运行时版本、精度与构建参数，spec §9.4）。"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?!/)(?!.*://).+$",
+          "description": "包内相对路径；不得是地址或绝对路径。"
+        },
+        "format": {
+          "type": "string",
+          "enum": [
+            "onnx",
+            "tensorrt",
+            "engine",
+            "yaml"
+          ],
+          "description": "格式。"
+        },
+        "precision": {
+          "type": "string",
+          "enum": [
+            "fp32",
+            "fp16",
+            "int8",
+            "none"
+          ],
+          "description": "精度；非权重产物为 none。"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^https://",
+          "description": "下载地址，仅 published / deprecated 可带（spec §10.3）。MUST NOT 用于越权下载（spec §4.2）：地址须经范围检查后签发。"
+        }
+      },
+      "allOf": [
+        {
+          "$comment": "draft 不对外可见，不带地址。地址的有无由发布状态在 release 层决定（见 release 的 allOf）。",
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "device_product"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "precision": {
+                "enum": [
+                  "fp32",
+                  "fp16",
+                  "int8"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "lineage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "base_model_status",
+        "base_model_version_id",
+        "teacher_model_version_ids"
+      ],
+      "description": "血缘（spec §9.5）。初始化基线只描述来源；教师列表仅用于解释蒸馏。跨族教师 MUST NOT 改变学生归属，MUST NOT 被登记为父模型——故本结构没有「父模型」字段。",
+      "properties": {
+        "base_model_status": {
+          "type": "string",
+          "enum": [
+            "present",
+            "none",
+            "unknown"
+          ],
+          "description": "基线信息的状态。present=有基线；none=明确无基线（从零训练）；unknown=基线信息缺失。none 与 unknown MUST 分开表达（spec §9.5），不得互相替代或省略。"
+        },
+        "base_model_version_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "description": "初始化基线的模型版本标识；只描述来源，不改变归属。base_model_status=present 时为字符串，否则 MUST 为 null。"
+        },
+        "teacher_model_version_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "description": "教师模型版本列表，仅用于解释蒸馏。跨族教师 MUST NOT 被登记为父模型（spec §9.5）。"
+        }
+      },
+      "allOf": [
+        {
+          "$comment": "status 与 id MUST 自洽：present → 字符串；none / unknown → null（spec §9.5）。",
+          "if": {
+            "properties": {
+              "base_model_status": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "base_model_status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "base_model_version_id": {
+                "type": "string"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "base_model_version_id": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "site_ids",
+        "forbidden_site_ids"
+      ],
+      "description": "目标准入（spec §10.4）：只有明示通用、或列入允许范围且未被禁止的工位可首次上线。明确禁止优先于允许。",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "explicit_generic",
+            "allow_list"
+          ],
+          "description": "explicit_generic=明示通用（仍受 forbidden_site_ids 约束）；allow_list=仅允许列出的工位。"
+        },
+        "site_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "scope.schema.json#/$defs/site_id"
+          },
+          "description": "允许范围；explicit_generic 时为空数组。"
+        },
+        "forbidden_site_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "scope.schema.json#/$defs/site_id"
+          },
+          "description": "明确禁止的工位；与 site_ids 重叠时禁止优先（spec §10.4）。"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "explicit_generic"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "site_ids": {
+                "maxItems": 0
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "allow_list"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "site_ids": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "withdrawal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reason",
+        "withdrawn_at"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "withdrawn_at": {
+          "$ref": "observation.schema.json#/$defs/timestamp"
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "$comment": "草稿不对外可见：MUST NOT 带下载地址（spec §10.3）。",
+      "if": {
+        "properties": {
+          "state": {
+            "const": "draft"
+          }
+        },
+        "required": [
+          "state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "artifacts": {
+            "items": {
+              "not": {
+                "required": [
+                  "url"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "$comment": "已撤回 / 已归档：MUST NOT 再返回权重地址（spec §10.3）。",
+      "if": {
+        "properties": {
+          "state": {
+            "enum": [
+              "withdrawn",
+              "archived"
+            ]
+          }
+        },
+        "required": [
+          "state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "artifacts": {
+            "items": {
+              "not": {
+                "required": [
+                  "url"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "examples": [
+    {
+      "release_id": "rel-0007",
+      "model_family_id": "fam-defect",
+      "model_id": "mdl-defect",
+      "model_version_id": "mv-defect-v3",
+      "revision": 1,
+      "state": "published",
+      "created_at": "2026-12-28T10:00:00+08:00",
+      "artifacts": [
+        {
+          "artifact_id": "art-manifest",
+          "kind": "manifest",
+          "path": "manifest.yaml",
+          "format": "yaml",
+          "precision": "none",
+          "sha256": "3a7bd3a2397a3b1c8e2f0f6b5c4d3e2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e",
+          "size_bytes": 1840,
+          "url": "https://vlp.invalid/releases/rel-0007/manifest.yaml"
+        },
+        {
+          "artifact_id": "art-onnx-fp32",
+          "kind": "weights",
+          "path": "model.onnx",
+          "format": "onnx",
+          "precision": "fp32",
+          "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "size_bytes": 47000000,
+          "url": "https://vlp.invalid/releases/rel-0007/model.onnx"
+        }
+      ],
+      "evaluation": "缺陷检出召回 0.97，误检 0.8%/图",
+      "training_source": "task-a 2026-11 留存数据 12,400 张",
+      "lineage": {
+        "base_model_status": "none",
+        "base_model_version_id": null,
+        "teacher_model_version_ids": []
+      },
+      "target": {
+        "kind": "explicit_generic",
+        "site_ids": [],
+        "forbidden_site_ids": []
+      }
+    },
+    {
+      "$comment": "已撤回：仍可查身份、摘要、状态与撤回事实，但不再带下载地址（spec §10.3）。",
+      "release_id": "rel-0005",
+      "model_family_id": "fam-defect",
+      "model_id": "mdl-defect",
+      "model_version_id": "mv-defect-v2",
+      "revision": 3,
+      "state": "withdrawn",
+      "created_at": "2026-12-20T10:00:00+08:00",
+      "artifacts": [
+        {
+          "artifact_id": "art-onnx-fp32",
+          "kind": "weights",
+          "path": "model.onnx",
+          "format": "onnx",
+          "precision": "fp32",
+          "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "size_bytes": 47000000
+        }
+      ],
+      "evaluation": null,
+      "training_source": null,
+      "lineage": {
+        "base_model_status": "unknown",
+        "base_model_version_id": null,
+        "teacher_model_version_ids": [
+          "mv-teacher-x"
+        ]
+      },
+      "target": {
+        "kind": "allow_list",
+        "site_ids": [
+          "site-a"
+        ],
+        "forbidden_site_ids": [
+          "site-b"
+        ]
+      },
+      "withdrawal": {
+        "reason": "产线复核发现反光件漏检",
+        "withdrawn_at": "2026-12-27T09:00:00+08:00"
+      },
+      "replaced_by_release_id": "rel-0007"
+    }
+  ]
+}

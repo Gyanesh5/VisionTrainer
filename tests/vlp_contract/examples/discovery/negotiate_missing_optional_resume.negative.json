@@ -1,0 +1,32 @@
+{
+  "$case": "negotiate_missing_optional_resume",
+  "$spec": "VLP v1.0 §5.3 第 2 条、§7.3 第 3 条",
+  "$summary": "缺少可选续传：对端允许整文件下载但没有声明分段续传（resumable=false）。消费方仍可完整下载、不发起续传请求，MUST NOT 视为错误。",
+  "$polarity": "negative",
+  "registered": {
+    "instance_id": "site-a",
+    "address": "https://192.168.1.20",
+    "role": "producer"
+  },
+  "reconnect": {
+    "address": "https://192.168.1.20",
+    "server": {
+      "instance_id": "site-a",
+      "role": "producer",
+      "protocol_versions": ["1.0"],
+      "capabilities": {
+        "catalog": {"max_page_size": 200},
+        "assets": {"resumable": false},
+        "sync": {"max_page_size": 500}
+      }
+    }
+  },
+  "expected": {
+    "outcome": "ok",
+    "consumer_behavior": "whole_file_retry",
+    "identity_changed": false,
+    "common_versions": ["1.0"],
+    "resume_enabled": false,
+    "range_requests_issued": false
+  }
+}

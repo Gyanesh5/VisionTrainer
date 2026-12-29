@@ -1,0 +1,31 @@
+{
+  "$case": "negotiate_readdress",
+  "$spec": "VLP v1.0 §5.2 第 3 条、§2.2 实例标识",
+  "$summary": "改地址：已登记服务迁移地址后实例标识不变，消费方关联原有记录，无需重复建立数据源。",
+  "$polarity": "positive",
+  "registered": {
+    "instance_id": "site-a",
+    "address": "https://192.168.1.20",
+    "role": "producer"
+  },
+  "reconnect": {
+    "address": "https://10.0.0.7",
+    "server": {
+      "instance_id": "site-a",
+      "role": "producer",
+      "protocol_versions": ["1.0"],
+      "capabilities": {
+        "catalog": {"max_page_size": 200},
+        "assets": {"resumable": true},
+        "sync": {"max_page_size": 500}
+      }
+    }
+  },
+  "expected": {
+    "outcome": "ok",
+    "consumer_behavior": null,
+    "identity_changed": false,
+    "common_versions": ["1.0"],
+    "resume_enabled": true
+  }
+}

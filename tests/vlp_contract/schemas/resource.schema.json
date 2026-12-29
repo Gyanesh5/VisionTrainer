@@ -1,0 +1,224 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://albert-robotics.github.io/vrtoolkit/vlp/schemas/resource.schema.json",
+  "title": "VLP 资源描述",
+  "description": "VLP v1.0 评审草案的资源描述（spec §2.2「资源」、§7.1）。推理端留存的一个媒体对象：原图（full）、原生裁剪图（crop）或缩略图（thumbnail）。可用状态 MUST 可区分：可用（available）、待就绪（pending）、写入失败（write_failed）、已过期（expired）；写入失败与保留期届满 MUST 可区分。可用时 MUST 给出尺寸与格式。缩略图是派生资源，MUST 可追溯至其目标资源，MUST NOT 代替目标资源。字段名以 vlp/spec.md 为准；正文与本文件冲突时先修正文。",
+  "type": "object",
+  "required": ["resource_id", "task_id", "observation_id", "kind", "status"],
+  "properties": {
+    "resource_id": {
+      "$ref": "#/$defs/id",
+      "description": "来源内稳定的资源标识（spec §2.2）。"
+    },
+    "task_id": {
+      "$ref": "#/$defs/id",
+      "description": "所属任务。访问范围按此判定（spec §4.2）。"
+    },
+    "observation_id": {
+      "$ref": "#/$defs/id",
+      "description": "所属观测（spec §2.2）。"
+    },
+    "capture_id": {
+      "$ref": "#/$defs/id",
+      "description": "所属采集（spec §2.2）。多拍观测中标识该资源来自哪一拍。"
+    },
+    "kind": {
+      "type": "string",
+      "enum": ["full", "crop", "thumbnail"],
+      "description": "资源种类（spec §7.1）：full=原图；crop=原生裁剪图；thumbnail=缩略图（派生资源）。"
+    },
+    "status": {
+      "$ref": "#/$defs/status",
+      "description": "可用状态（spec §7.1 四态）。"
+    },
+    "width": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "像素宽度。status=available 时 MUST 给出。"
+    },
+    "height": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "像素高度。status=available 时 MUST 给出。"
+    },
+    "format": {
+      "type": "string",
+      "pattern": "^[a-z0-9.+-]+/[a-z0-9.+-]+$",
+      "description": "媒体类型（如 image/jpeg、image/png）。status=available 时 MUST 给出。"
+    },
+    "size_bytes": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "字节长度。status=available 时 MUST 给出，供消费方核对完整性（spec §7.3）。"
+    },
+    "sha256": {
+      "$ref": "#/$defs/sha256",
+      "description": "内容摘要。status=available 时 MUST 给出，供消费方核对完整性（spec §7.3）；与 release / manifest 内的校验值同算法、同编码。"
+    },
+    "version": {
+      "$ref": "#/$defs/id",
+      "description": "资源版本。status=available 时 MUST 给出；续传各段 MUST 来自同一版本（spec §7.3）。"
+    },
+    "parent_resource_id": {
+      "$ref": "#/$defs/id",
+      "description": "派生目标：缩略图指向其所缩略的资源；裁剪图指向其父图（spec §6.3 派生关系）。full 资源省略。"
+    },
+    "crop_region": {
+      "$ref": "#/$defs/crop_region",
+      "description": "裁剪区域相对父图的变换，方向固定为「裁剪 → 父图」（spec §10.2）。kind=crop 且 status=available 时 MUST 给出。"
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "SHA-256，小写十六进制，64 位。"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["available", "pending", "write_failed", "expired"],
+      "description": "available=可用；pending=待就绪（记录可见、图片仍在异步写入）；write_failed=写入失败；expired=已过期（保留期届满或被清理）。write_failed 与 expired MUST 可区分。"
+    },
+    "crop_region": {
+      "type": "object",
+      "required": ["x", "y", "width", "height"],
+      "additionalProperties": false,
+      "description": "裁剪区域（父图像素坐标系，原点左上、x 向右、y 向下）。变换方向固定为「裁剪 → 父图」（spec §10.2）：区域内的点 (u, v) 映射到父图 (x + u·W/w, y + v·H/h)，其中 W×H 为区域尺寸、w×h 为裁剪图像素尺寸（裁剪资源的 width / height）。裁剪图取自降采样图而区域以原生父图为基准时二者不等，MUST 按比例缩放，MUST NOT 只做平移；w == W 且 h == H 时退化为平移 (x+u, y+v)。",
+      "properties": {
+        "x": {"type": "integer", "minimum": 0},
+        "y": {"type": "integer", "minimum": 0},
+        "width": {"type": "integer", "minimum": 1},
+        "height": {"type": "integer", "minimum": 1}
+      }
+    },
+    "shape": {
+      "description": "按状态与种类的形状约束（spec §7.1、§6.3、§10.2）。",
+      "allOf": [
+        {
+          "if": {
+            "properties": {"status": {"const": "available"}},
+            "required": ["status"]
+          },
+          "then": {
+            "required": ["width", "height", "format", "size_bytes", "sha256", "version"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {"const": "crop"},
+              "status": {"const": "available"}
+            },
+            "required": ["kind", "status"]
+          },
+          "then": {
+            "required": ["parent_resource_id", "crop_region"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {"const": "thumbnail"},
+              "status": {"const": "available"}
+            },
+            "required": ["kind", "status"]
+          },
+          "then": {
+            "required": ["parent_resource_id"]
+          }
+        },
+        {
+          "if": {
+            "properties": {"kind": {"const": "full"}},
+            "required": ["kind"]
+          },
+          "then": {
+            "properties": {
+              "parent_resource_id": false,
+              "crop_region": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {"kind": {"const": "thumbnail"}},
+            "required": ["kind"]
+          },
+          "then": {
+            "properties": {"crop_region": false}
+          }
+        }
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "$ref": "#/$defs/shape"
+    }
+  ],
+  "examples": [
+    {
+      "resource_id": "res-0001-full-1",
+      "task_id": "task-a",
+      "observation_id": "obs-0001",
+      "capture_id": "cap-0001-1",
+      "kind": "full",
+      "status": "available",
+      "width": 2448,
+      "height": 2048,
+      "format": "image/jpeg",
+      "size_bytes": 812345,
+      "sha256": "3b7d4a9e1c2f5a6b8d0e4f7a9b1c3d5e7f9a2b4c6d8e0f1a3b5c7d9e2b4a6f8c",
+      "version": "v1"
+    },
+    {
+      "resource_id": "res-0001-crop-07",
+      "task_id": "task-a",
+      "observation_id": "obs-0001",
+      "capture_id": "cap-0001-1",
+      "kind": "crop",
+      "status": "available",
+      "width": 320,
+      "height": 240,
+      "format": "image/png",
+      "size_bytes": 45678,
+      "sha256": "9f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b1a0",
+      "version": "v1",
+      "parent_resource_id": "res-0001-full-1",
+      "crop_region": {"x": 120, "y": 340, "width": 320, "height": 240}
+    },
+    {
+      "resource_id": "res-0001-thumb",
+      "task_id": "task-a",
+      "observation_id": "obs-0001",
+      "kind": "thumbnail",
+      "status": "available",
+      "width": 612,
+      "height": 512,
+      "format": "image/jpeg",
+      "size_bytes": 20480,
+      "sha256": "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809",
+      "version": "v1",
+      "parent_resource_id": "res-0001-full-2"
+    },
+    {
+      "resource_id": "res-0002-full-1",
+      "task_id": "task-a",
+      "observation_id": "obs-0002",
+      "kind": "full",
+      "status": "pending"
+    },
+    {
+      "resource_id": "res-0003-full-1",
+      "task_id": "task-a",
+      "observation_id": "obs-0003",
+      "kind": "full",
+      "status": "write_failed"
+    }
+  ]
+}

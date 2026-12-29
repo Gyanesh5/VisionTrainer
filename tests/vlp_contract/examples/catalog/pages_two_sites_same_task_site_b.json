@@ -1,0 +1,140 @@
+{
+  "$case": "pages_two_sites_same_task_site_b",
+  "$spec": "VLP v1.0 §6.1 / §6.2",
+  "$summary": "site-b 的同名任务 task-a，观测标识与 site-a 恰好相同；按（实例, 标识）定位，不互相覆盖。",
+  "task": {
+    "task_id": "task-a",
+    "name": "托盘外观检测",
+    "site_id": "site-b"
+  },
+  "stats": {
+    "observation_total": 3,
+    "resource_available": 3,
+    "resource_expired": 0
+  },
+  "time_conventions": {
+    "unit": "ms",
+    "timezone_basis": "offset-in-timestamp",
+    "range_bounds": "[start, end)"
+  },
+  "sort": [
+    {
+      "field": "observation_id",
+      "order": "asc"
+    }
+  ],
+  "pages": [
+    {
+      "items": [
+        {
+          "observation_id": "obs-a-0001",
+          "task_id": "task-a",
+          "captured_at": "2026-12-28T07:00:00+08:00",
+          "context": {
+            "model_version_id": "mv-defect-v3",
+            "classes": [
+              "ok",
+              "defect"
+            ],
+            "task_config_version": "cfg-7"
+          },
+          "resources": [
+            {
+              "resource_id": "res-obs-a-0001",
+              "task_id": "task-a",
+              "observation_id": "obs-a-0001",
+              "kind": "thumbnail",
+              "status": "available",
+              "width": 612,
+              "height": 512,
+              "format": "image/jpeg",
+              "size_bytes": 20480,
+              "sha256": "f0e8388f0bf5de171d258a0a9f199ec4236305c4fd7a2f28a174d20073750a93",
+              "version": "v1",
+              "parent_resource_id": "res-obs-a-0001-full"
+            }
+          ],
+          "per_capture": "missing",
+          "final_decision": {
+            "outcome": "ok"
+          },
+          "frame_no": 1
+        },
+        {
+          "observation_id": "obs-a-0002",
+          "task_id": "task-a",
+          "captured_at": "2026-12-28T07:01:00+08:00",
+          "context": {
+            "model_version_id": "mv-defect-v3",
+            "classes": [
+              "ok",
+              "defect"
+            ],
+            "task_config_version": "cfg-7"
+          },
+          "resources": [
+            {
+              "resource_id": "res-obs-a-0002",
+              "task_id": "task-a",
+              "observation_id": "obs-a-0002",
+              "kind": "thumbnail",
+              "status": "available",
+              "width": 612,
+              "height": 512,
+              "format": "image/jpeg",
+              "size_bytes": 20480,
+              "sha256": "b313cc4e70b3cd34b3363c5e1a2699b190981565f497848cc5a81c9ce3f6e930",
+              "version": "v1",
+              "parent_resource_id": "res-obs-a-0002-full"
+            }
+          ],
+          "per_capture": "missing",
+          "final_decision": {
+            "outcome": "ok"
+          },
+          "frame_no": 2
+        }
+      ],
+      "next": "opq:seq:2"
+    },
+    {
+      "items": [
+        {
+          "observation_id": "obs-a-0003",
+          "task_id": "task-a",
+          "captured_at": "2026-12-28T08:00:00+08:00",
+          "context": {
+            "model_version_id": "mv-defect-v3",
+            "classes": [
+              "ok",
+              "defect"
+            ],
+            "task_config_version": "cfg-7"
+          },
+          "resources": [
+            {
+              "resource_id": "res-obs-a-0003",
+              "task_id": "task-a",
+              "observation_id": "obs-a-0003",
+              "kind": "thumbnail",
+              "status": "available",
+              "width": 612,
+              "height": 512,
+              "format": "image/jpeg",
+              "size_bytes": 20480,
+              "sha256": "b5478ec76b4362783d60b03628a106bfab0a83defc16b5b118276911b7eed7d6",
+              "version": "v1",
+              "parent_resource_id": "res-obs-a-0003-full"
+            }
+          ],
+          "per_capture": "missing",
+          "final_decision": {
+            "outcome": "ok"
+          },
+          "frame_no": 1
+        }
+      ],
+      "next": null
+    }
+  ]
+}

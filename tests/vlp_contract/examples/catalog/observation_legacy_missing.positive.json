@@ -1,0 +1,29 @@
+{
+  "$case": "observation_legacy_missing",
+  "$spec": "VLP v1.0 §6.3 / §10.1",
+  "$polarity": "positive",
+  "$summary": "旧记录仅有整轮判定、无逐拍输出：per_capture=missing，不把整轮判定填入各拍预测。原图已过期。",
+  "observation_id": "obs-legacy-0001",
+  "task_id": "task-a",
+  "captured_at": "2025-06-01T00:00:00+08:00",
+  "context": {
+    "model_version_id": "mv-defect-v1",
+    "classes": [
+      "ok",
+      "defect"
+    ]
+  },
+  "resources": [
+    {
+      "resource_id": "res-legacy-full",
+      "task_id": "task-a",
+      "observation_id": "obs-legacy-0001",
+      "kind": "full",
+      "status": "expired"
+    }
+  ],
+  "per_capture": "missing",
+  "final_decision": {
+    "outcome": "ng"
+  }
+}

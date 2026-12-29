@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://albert-robotics.github.io/vrtoolkit/vlp/schemas/error.schema.json",
+  "title": "VLP 公共错误响应",
+  "description": "VLP v1.0 评审草案公共错误体（spec §4.2、§5.3、§7.1、§8.4）。须可区分未知、明确为空、未授权、已过期、暂未就绪；写入失败与保留期届满可区分。错误体 MUST NOT 携带可用于越权下载的地址（spec §4.2）。字段名以 vlp/spec.md 为准；正文与本文件冲突时先修正文。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["code", "message", "request_id"],
+  "properties": {
+    "code": {
+      "type": "string",
+      "enum": [
+        "unauthorized",
+        "forbidden",
+        "not_found",
+        "expired",
+        "not_ready",
+        "write_failed",
+        "cursor_invalid",
+        "version_mismatch",
+        "identity_changed",
+        "rate_limited",
+        "bad_request"
+      ],
+      "description": "公共错误码。unauthorized=凭据缺失或无效；forbidden=凭据有效但目标不在授权范围（范围外标识也按此处理，不泄露存在性）；not_found=未知（目标不存在）；expired=已过期（保留期届满或被清理）；not_ready=暂未就绪（记录可见、资源仍在异步写入）；write_failed=写入失败（与 expired 可区分）；cursor_invalid=游标失效须重建基线；version_mismatch=无共同 VLP 版本；identity_changed=同址换站；rate_limited=过载可重试；bad_request=请求形状非法。「明确为空」不走错误码：成功的零条结果以 200 空数组表达。"
+    },
+    "message": {
+      "type": "string",
+      "minLength": 1,
+      "description": "人读说明（中文或英文均可）；MUST NOT 含地址、凭据或范围外对象的内容。"
+    },
+    "request_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "服务方为本次请求分配的追踪标识，便于两端日志对账。"
+    },
+    "retryable": {
+      "type": "boolean",
+      "description": "可选。true 表示同一请求可原样重试（rate_limited、not_ready 通常为 true）；false 表示须改变请求或授权（forbidden、unauthorized、cursor_invalid）。"
+    },
+    "details": {
+      "type": "object",
+      "description": "可选。结构化补充（如 batch 中逐项失败）；键开放，但任意深度 MUST NOT 含地址或凭据：键名由 patternProperties 排除，值由 clean_value 递归约束。",
+      "patternProperties": {
+        "^(?!.*([uU][rR][lL]|[hH][rR][eE][fF]|[aA][dD][dD][rR][eE][sS][sS]|[tT][oO][kK][eE][nN]|[sS][eE][cC][rR][eE][tT]|[pP][aA][sS][sS][wW][oO][rR][dD])).+$": {
+          "$ref": "#/$defs/clean_value"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "$defs": {
+    "error_body": {
+      "description": "公共错误体主体（不封闭）：供本文件顶层封闭为完整错误体；也供需要附加专属字段的错误形状（如游标失效的 recoverable_from）allOf 引用后再自行封闭。直接 allOf 叠加封闭的顶层会与附加字段互相排斥（带专属字段判多余、不带判缺失）。",
+      "type": "object",
+      "required": ["code", "message", "request_id"],
+      "properties": {
+        "code": {
+          "$ref": "#/properties/code"
+        },
+        "message": {
+          "$ref": "#/properties/message"
+        },
+        "request_id": {
+          "$ref": "#/properties/request_id"
+        },
+        "retryable": {
+          "$ref": "#/properties/retryable"
+        },
+        "details": {
+          "$ref": "#/properties/details"
+        }
+      }
+    },
+    "clean_value": {
+      "description": "禁止内容的递归约束：对象键名不得含 url / href / address / token / secret / password（不区分大小写）；字符串值不得形如 URL。",
+      "anyOf": [
+        {
+          "type": "object",
+          "patternProperties": {
+            "^(?!.*([uU][rR][lL]|[hH][rR][eE][fF]|[aA][dD][dD][rR][eE][sS][sS]|[tT][oO][kK][eE][nN]|[sS][eE][cC][rR][eE][tT]|[pP][aA][sS][sS][wW][oO][rR][dD])).+$": {
+              "$ref": "#/$defs/clean_value"
+            }
+          },
+          "additionalProperties": false
+        },
+        {"type": "array", "items": {"$ref": "#/$defs/clean_value"}},
+        {"type": ["number", "boolean", "null"]},
+        {"type": "string", "not": {"pattern": "^[a-zA-Z][a-zA-Z0-9+.-]*://"}}
+      ]
+    }
+  },
+  "examples": [
+    {
+      "code": "forbidden",
+      "message": "任务不在授权范围内",
+      "request_id": "req-7f3a",
+      "retryable": false
+    },
+    {
+      "code": "not_ready",
+      "message": "图片仍在异步写入",
+      "request_id": "req-9c21",
+      "retryable": true
+    }
+  ]
+}

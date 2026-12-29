@@ -1,0 +1,57 @@
+{
+  "$case": "observation_not_run",
+  "$spec": "VLP v1.0 §6.4 / §10.1",
+  "$polarity": "positive",
+  "$summary": "模型未运行：图片可读，无预测输出，不自动成标签",
+  "observation_id": "obs-observation_not_run",
+  "task_id": "task-a",
+  "run_id": "run-0001",
+  "frame_no": 7,
+  "captured_at": "2026-12-28T08:00:00+08:00",
+  "context": {
+    "model_version_id": "mv-defect-v3",
+    "classes": [
+      "ok",
+      "defect"
+    ],
+    "task_config_version": "cfg-7"
+  },
+  "resources": [
+    {
+      "resource_id": "res-0001-observation_not_run",
+      "task_id": "task-a",
+      "observation_id": "obs-0001",
+      "capture_id": "cap-1",
+      "kind": "full",
+      "status": "available",
+      "width": 2448,
+      "height": 2048,
+      "format": "image/jpeg",
+      "size_bytes": 812345,
+      "sha256": "61f5838ec6036d383b59702e285151879ebb18c950251b50d136b6b7546bd57b",
+      "version": "v1"
+    }
+  ],
+  "captures": [
+    {
+      "capture_id": "cap-1",
+      "input_resource_ids": [
+        "res-0001-observation_not_run"
+      ],
+      "predictions": [
+        {
+          "prediction_id": "pred-observation_not_run",
+          "observation_id": "obs-0001",
+          "capture_id": "cap-1",
+          "model_version_id": "mv-defect-v3",
+          "status": "not_run"
+        }
+      ]
+    }
+  ],
+  "per_capture": "recorded",
+  "final_decision": {
+    "outcome": "skip",
+    "decided_at": "2026-12-28T08:00:00.900+08:00"
+  }
+}

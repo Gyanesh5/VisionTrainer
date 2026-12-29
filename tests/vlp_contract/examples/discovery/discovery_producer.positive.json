@@ -1,0 +1,11 @@
+{
+  "instance_id": "site-a",
+  "role": "producer",
+  "protocol_versions": ["1.0"],
+  "capabilities": {
+    "catalog": {"max_page_size": 200},
+    "assets": {"resumable": true},
+    "sync": {"max_page_size": 500},
+    "feedback": {"feedback": true}
+  }
+}

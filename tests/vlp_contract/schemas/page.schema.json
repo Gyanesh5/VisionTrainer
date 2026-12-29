@@ -1,0 +1,197 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://albert-robotics.github.io/vrtoolkit/vlp/schemas/page.schema.json",
+  "title": "VLP 目录分页与基线页",
+  "description": "VLP v1.0 评审草案的目录分页响应（spec §6.1 检索、§8.1 基线、§10.2 分页约定）。一页含观测列表、下一页位置与同条件统计。基线（§8.1）复用本结构并附带增量起点 change_start。分页位置编码为讨论稿（§11.2）；无论编码如何，位置 MUST NOT 单独依赖采集时间（§10.2），目录未变化时遍历全部页的唯一观测数 MUST 与 stats.observation_total 一致（§6.1）。字段名以 vlp/spec.md 为准。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["items", "next"],
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "$ref": "observation.schema.json"
+      },
+      "description": "本页观测（目录与同步同形，spec §6.2）。两站同名任务、重启复用帧号不冲突：身份由 (instance_id, observation_id) 承担。"
+    },
+    "next": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "下一页位置；null 表示已是末页。编码为讨论稿；MUST NOT 单独依赖采集时间（spec §10.2）。"
+    },
+    "stats": {
+      "$ref": "#/$defs/stats",
+      "description": "与本次查询同条件的统计（spec §6.1）。目录未变化时，遍历全部页得到的唯一观测数 MUST 等于 observation_total。"
+    },
+    "change_start": {
+      "$ref": "cursor.schema.json",
+      "description": "基线专属（spec §8.1）：配套该基线快照的增量起点。由 oneOf 强制——基线页必带，非基线分页 MUST NOT 携带。"
+    },
+    "time_conventions": {
+      "$ref": "#/$defs/time_conventions",
+      "description": "本次响应采用的时间与区间约定（spec §10.2）。"
+    },
+    "sort": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/sort_key"
+      },
+      "description": "本页排序键（spec §10.2）。记录排序 MUST 稳定且与分页位置一致。"
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/catalog_page"
+    },
+    {
+      "$ref": "#/$defs/baseline_page"
+    }
+  ],
+  "$defs": {
+    "catalog_page": {
+      "description": "目录分页（spec §6.1）：不带增量起点。",
+      "not": {
+        "required": ["change_start"]
+      }
+    },
+    "baseline_page": {
+      "description": "基线页（spec §8.1）：必带配套快照的增量起点，消费方据此接增量。",
+      "required": ["change_start"]
+    },
+    "stats": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["observation_total"],
+      "properties": {
+        "observation_total": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "同条件唯一观测数（spec §6.1）。"
+        },
+        "resource_available": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "可用资源数（spec §7.1）。"
+        },
+        "resource_expired": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "已过期资源数（spec §7.1）；与写入失败分开计，不吞并。"
+        }
+      }
+    },
+    "time_conventions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["unit", "timezone_basis", "range_bounds"],
+      "properties": {
+        "unit": {
+          "type": "string",
+          "enum": ["ms", "s"],
+          "description": "时间戳精度单位（spec §10.2）。"
+        },
+        "timezone_basis": {
+          "type": "string",
+          "const": "offset-in-timestamp",
+          "description": "时间戳自带时区偏移；不带偏移的时间戳 MUST 拒绝（spec §10.2）。"
+        },
+        "range_bounds": {
+          "type": "string",
+          "const": "[start, end)",
+          "description": "区间边界约定：左闭右开（spec §10.2）。"
+        }
+      }
+    },
+    "sort_key": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field", "order"],
+      "properties": {
+        "field": {
+          "type": "string",
+          "minLength": 1,
+          "description": "排序字段。"
+        },
+        "order": {
+          "type": "string",
+          "enum": ["asc", "desc"]
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "items": [
+        {
+          "observation_id": "obs-a-0001",
+          "task_id": "task-a",
+          "captured_at": "2026-12-28T07:00:00+08:00",
+          "context": {
+            "model_version_id": "mv-defect-v3",
+            "classes": ["ok", "defect"]
+          },
+          "resources": [
+            {
+              "resource_id": "res-a-0001-thumb",
+              "task_id": "task-a",
+              "observation_id": "obs-a-0001",
+              "kind": "thumbnail",
+              "status": "available",
+              "width": 612,
+              "height": 512,
+              "format": "image/jpeg",
+              "size_bytes": 20480,
+              "sha256": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+              "version": "v1",
+              "parent_resource_id": "res-a-0001-full"
+            }
+          ],
+          "per_capture": "missing",
+          "final_decision": {
+            "outcome": "ok"
+          },
+          "frame_no": 1
+        }
+      ],
+      "next": "opq:seq:1",
+      "stats": {
+        "observation_total": 3,
+        "resource_available": 3,
+        "resource_expired": 0
+      },
+      "time_conventions": {
+        "unit": "ms",
+        "timezone_basis": "offset-in-timestamp",
+        "range_bounds": "[start, end)"
+      },
+      "sort": [
+        {
+          "field": "observation_id",
+          "order": "asc"
+        }
+      ]
+    },
+    {
+      "$comment": "基线页：附带增量起点 change_start（spec §8.1）。",
+      "items": [],
+      "next": null,
+      "stats": {
+        "observation_total": 0
+      },
+      "change_start": {
+        "instance_id": "site-a",
+        "caller": "trainer-main",
+        "scope": {
+          "kind": "task_list",
+          "site_id": "site-a",
+          "task_ids": ["task-a"]
+        },
+        "query": {
+          "task_ids": ["task-a"]
+        },
+        "position": "opq:seq:0"
+      }
+    }
+  ]
+}

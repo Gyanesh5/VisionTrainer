@@ -1,0 +1,7 @@
+{
+  "instance_id": "site-a",
+  "query": {
+    "task_ids": ["task-a"]
+  },
+  "position": "opq:d19f:42"
+}

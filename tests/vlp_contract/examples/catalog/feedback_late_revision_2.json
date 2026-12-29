@@ -1,0 +1,19 @@
+{
+  "$case": "feedback_late_revision_2",
+  "$spec": "VLP v1.0 §6.5 / §8.5",
+  "$polarity": "positive",
+  "$summary": "修订：rev 2 取代 rev 1",
+  "feedback_id": "fb-0001",
+  "observation_id": "obs-0001",
+  "task_id": "task-a",
+  "producer": "plc-station-3",
+  "type": "grasp_failed",
+  "revision": 2,
+  "state": "active",
+  "occurred_at": "2026-12-28T08:00:05+08:00",
+  "recorded_at": "2026-12-28T08:01:00+08:00",
+  "payload": {
+    "station": "3",
+    "detail": "gripper open"
+  }
+}

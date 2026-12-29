@@ -1,0 +1,15 @@
+{
+  "$case": "feedback_late_revision_3_cancelled",
+  "$spec": "VLP v1.0 §6.5 / §8.5",
+  "$polarity": "positive",
+  "$summary": "取消：rev 3 取消反馈；旧页不得恢复",
+  "feedback_id": "fb-0001",
+  "observation_id": "obs-0001",
+  "task_id": "task-a",
+  "producer": "plc-station-3",
+  "type": "grasp_failed",
+  "revision": 3,
+  "state": "cancelled",
+  "occurred_at": "2026-12-28T08:00:05+08:00",
+  "recorded_at": "2026-12-28T08:02:00+08:00"
+}

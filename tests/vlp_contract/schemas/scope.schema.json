@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://albert-robotics.github.io/vrtoolkit/vlp/schemas/scope.schema.json",
+  "title": "VLP 访问范围",
+  "description": "VLP v1.0 评审草案的访问范围表达（spec §2.2「访问范围」、§4.2、§4.3 范围粒度裁决）。范围 = 一次授权允许读取的任务集合，始终限定在单一工位（不跨工位）。两种粒度：site_all_tasks 显式授权该工位全部现有及未来新增任务的留存数据、不限时间窗；task_list 授权限任务清单。字段名以 vlp/spec.md 为准。",
+  "type": "object",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/site_all_tasks"
+    },
+    {
+      "$ref": "#/$defs/task_list"
+    }
+  ],
+  "$defs": {
+    "site_all_tasks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "site_id"],
+      "description": "按工位全部任务：显式授权该工位全部现有及未来新增任务的留存数据，不限时间窗（无 time_window 字段），不跨工位。",
+      "properties": {
+        "kind": {
+          "const": "site_all_tasks"
+        },
+        "site_id": {
+          "$ref": "#/$defs/site_id"
+        }
+      }
+    },
+    "task_list": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "site_id", "task_ids"],
+      "description": "按任务清单：授权限任务清单（非空）。保留供按任务收窄的场景使用。",
+      "properties": {
+        "kind": {
+          "const": "task_list"
+        },
+        "site_id": {
+          "$ref": "#/$defs/site_id"
+        },
+        "task_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/task_id"
+          }
+        }
+      }
+    },
+    "site_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "工位的来源实例标识（spec §2.2 实例标识）。范围 MUST NOT 跨工位。"
+    },
+    "task_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._-]+$",
+      "description": "来源内稳定的任务标识（spec §2.2 任务）。不含路径分隔符或工位前缀——范围不跨工位由 site_id 单独承载，任务标识 MUST NOT 以「工位/任务」形式混入其他工位。"
+    }
+  },
+  "examples": [
+    {
+      "kind": "site_all_tasks",
+      "site_id": "site-a"
+    },
+    {
+      "kind": "task_list",
+      "site_id": "site-a",
+      "task_ids": ["task-a"]
+    }
+  ]
+}

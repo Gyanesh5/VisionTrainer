@@ -1,0 +1,47 @@
+{
+  "$case": "release_rel_0007_published",
+  "$spec": "VLP v1.0 §9.1 / §9.5 / §10.3",
+  "$polarity": "positive",
+  "$summary": "同模型第一次发布的详情：五级身份（族/模型/版本/发布/产物）齐备，评估摘要与训练来源有值，基线明确为「无」（none），发布态带下载地址。",
+  "release_id": "rel-0007",
+  "model_family_id": "fam-defect",
+  "model_id": "mdl-defect",
+  "model_version_id": "mv-defect-v3",
+  "revision": 1,
+  "state": "published",
+  "created_at": "2026-12-28T10:00:00+08:00",
+  "artifacts": [
+    {
+      "artifact_id": "art-manifest",
+      "kind": "weights",
+      "path": "manifest.yaml",
+      "format": "yaml",
+      "precision": "none",
+      "sha256": "316e8b3e9c1ed7ddfb3519254bedf01d926c63d2dfc0f70f57da20756fa49aa0",
+      "size_bytes": 1840,
+      "url": "https://vlp.invalid/r/7/manifest.yaml"
+    },
+    {
+      "artifact_id": "art-onnx-fp32",
+      "kind": "weights",
+      "path": "model.onnx",
+      "format": "onnx",
+      "precision": "fp32",
+      "sha256": "c43a2fc9c607e392cb2b3004f46c98121b6eb35a54bd7a98ee09f38950e4ed44",
+      "size_bytes": 47000000,
+      "url": "https://vlp.invalid/r/7/model.onnx"
+    }
+  ],
+  "evaluation": "缺陷检出召回 0.97",
+  "training_source": "task-a 2026-11 留存 12,400 张",
+  "lineage": {
+    "base_model_status": "none",
+    "base_model_version_id": null,
+    "teacher_model_version_ids": []
+  },
+  "target": {
+    "kind": "explicit_generic",
+    "site_ids": [],
+    "forbidden_site_ids": []
+  }
+}

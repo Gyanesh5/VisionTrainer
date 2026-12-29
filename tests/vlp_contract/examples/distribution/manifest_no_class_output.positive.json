@@ -1,0 +1,70 @@
+{
+  "$case": "manifest_no_class_output",
+  "$spec": "VLP v1.0 §9.2",
+  "$polarity": "positive",
+  "$summary": "无类别输出（连续数值）：class_map 为空数组，MUST NOT 要求占位类别。",
+  "schema_version": 1,
+  "model": {
+    "model_family_id": "fam-gap",
+    "model_id": "mdl-gap",
+    "model_version_id": "mv-gap-v1"
+  },
+  "task": {
+    "kind": "regression"
+  },
+  "architecture": "mobilenetv3",
+  "inputs": [
+    {
+      "name": "input",
+      "dtype": "float32",
+      "shape": [
+        "N",
+        3,
+        224,
+        224
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "name": "gap_mm",
+      "dtype": "float32",
+      "shape": [
+        "N",
+        1
+      ],
+      "kind": "scalar"
+    }
+  ],
+  "preprocess": {
+    "resize": [
+      224,
+      224
+    ],
+    "color_order": "gray",
+    "normalize": {
+      "mean": [
+        0.5
+      ],
+      "std": [
+        0.5
+      ]
+    }
+  },
+  "postprocess": {
+    "score_threshold": 0.5
+  },
+  "runtime": {
+    "format": "onnx",
+    "opset": 17
+  },
+  "class_map": [],
+  "weights": [
+    {
+      "path": "model.onnx",
+      "format": "onnx",
+      "precision": "fp16",
+      "sha256": "54d5dbf0124e59afba31626db737667cba02fa73560691be0cdb0e7cab9b1fc7"
+    }
+  ]
+}

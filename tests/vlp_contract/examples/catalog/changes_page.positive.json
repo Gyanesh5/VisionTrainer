@@ -1,0 +1,134 @@
+{
+  "$case": "changes_page",
+  "$spec": "VLP v1.0 §8.1 / §8.3 / §8.5",
+  "$polarity": "positive",
+  "$summary": "一页变化按到达序号升序。seq=7 是采集于 08:00 的观测；seq=8 是采集于 07:00（更早）却更晚到达的观测——位置按 seq 推进，不按采集时间。seq=9 反馈修订取消；seq=10 资源过期而记录仍在；seq=11 删除；seq=12 移出范围。",
+  "changes": [
+    {
+      "seq": 7,
+      "op": "upsert",
+      "observation": {
+        "observation_id": "obs-0800",
+        "task_id": "task-a",
+        "captured_at": "2026-12-28T08:00:00+08:00",
+        "context": {
+          "model_version_id": "mv-defect-v3",
+          "classes": [
+            "ok",
+            "defect"
+          ]
+        },
+        "resources": [
+          {
+            "resource_id": "res-obs-0800",
+            "task_id": "task-a",
+            "observation_id": "obs-0800",
+            "kind": "full",
+            "status": "pending"
+          }
+        ],
+        "per_capture": "missing",
+        "final_decision": {
+          "outcome": "ok"
+        }
+      }
+    },
+    {
+      "seq": 8,
+      "op": "upsert",
+      "observation": {
+        "observation_id": "obs-0700",
+        "task_id": "task-a",
+        "captured_at": "2026-12-28T07:00:00+08:00",
+        "context": {
+          "model_version_id": "mv-defect-v3",
+          "classes": [
+            "ok",
+            "defect"
+          ]
+        },
+        "resources": [
+          {
+            "resource_id": "res-obs-0700",
+            "task_id": "task-a",
+            "observation_id": "obs-0700",
+            "kind": "full",
+            "status": "available",
+            "width": 2448,
+            "height": 2048,
+            "format": "image/jpeg",
+            "size_bytes": 812345,
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "version": "v1"
+          }
+        ],
+        "per_capture": "missing",
+        "final_decision": {
+          "outcome": "ok"
+        }
+      }
+    },
+    {
+      "seq": 9,
+      "op": "feedback",
+      "feedback": {
+        "feedback_id": "fb-0001",
+        "observation_id": "obs-0001",
+        "task_id": "task-a",
+        "producer": "plc-station-3",
+        "type": "grasp_failed",
+        "revision": 3,
+        "state": "cancelled",
+        "occurred_at": "2026-12-28T07:00:05+08:00",
+        "recorded_at": "2026-12-28T07:02:00+08:00"
+      }
+    },
+    {
+      "seq": 10,
+      "op": "resource_expired",
+      "observation": {
+        "observation_id": "obs-0700",
+        "task_id": "task-a",
+        "captured_at": "2026-12-28T07:00:00+08:00",
+        "context": {
+          "model_version_id": "mv-defect-v3",
+          "classes": [
+            "ok",
+            "defect"
+          ]
+        },
+        "resources": [
+          {
+            "resource_id": "res-obs-0700",
+            "task_id": "task-a",
+            "observation_id": "obs-0700",
+            "kind": "full",
+            "status": "expired"
+          }
+        ],
+        "per_capture": "missing",
+        "final_decision": {
+          "outcome": "ok"
+        }
+      }
+    },
+    {
+      "seq": 11,
+      "op": "delete",
+      "target": {
+        "observation_id": "obs-old-0042",
+        "task_id": "task-a"
+      }
+    },
+    {
+      "seq": 12,
+      "op": "moved_out",
+      "target": {
+        "observation_id": "obs-0900",
+        "task_id": "task-b"
+      }
+    }
+  ],
+  "next": "opq:seq:13",
+  "has_more": false
+}
