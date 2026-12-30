@@ -38,7 +38,7 @@ class SourceStore:
             data["snapshot"] = SyncState(**saved)
         return data
 
-    def save(self, state, updated, settings):
+    def save(self, state, updated, settings, gap):
         with self.open() as db:
             if state is None:
                 db.execute("DELETE FROM cache")
@@ -47,7 +47,7 @@ class SourceStore:
                         for r in o.get("resources", []) if r["status"] == "available"}
                 stale = [(k,) for k, digest in db.execute("SELECT id,digest FROM cache") if (k, digest) not in keep]
                 db.executemany("DELETE FROM cache WHERE id=?", stale)
-            values = {"snapshot": vars(state) if state else None, "updated": updated, "settings": settings}
+            values = {"snapshot": vars(state) if state else None, "updated": updated, "settings": settings, "gap": gap}
             db.executemany("INSERT OR REPLACE INTO local VALUES(?,?)",
                            [(k, json.dumps(v, default=sorted)) for k, v in values.items()])
 

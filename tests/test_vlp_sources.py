@@ -174,3 +174,95 @@ def test_preview_never_held_and_version_mismatch(tmp_path):
     p.status_override["res-a"] = 403
     assert s.hold(["res-a"]) == {"res-a": "forbidden"}
     assert source(p, storage_dir=tmp_path, grant_id="g").summary()["count"] == 0
+
+
+def test_interrupted_rebuild_drops_old_authorization_before_network_io(tmp_path):
+    p = FakeProducer()
+    p.upsert("a")
+    p.make_available("res-a", b"held")
+    p.upsert("a")
+    opts = dict(storage_dir=tmp_path, grant_id="g")
+    s = source(p, **opts)
+    s.configure("manual", 300, "original", {})
+    s.sync()
+    assert s.hold(["res-a"]) == {"res-a": "held"}
+    p.upsert("b")
+    p.upsert("c")
+    p.trim_to(1)
+    handler = p.handle
+
+    def interrupted(request):
+        if request.url.path == "/v1/tasks":
+            assert source(p, **opts).summary()["count"] == 0
+            raise httpx.ConnectError("offline")
+        return handler(request)
+
+    p.handle = interrupted
+    assert s.sync()["status"] == "cursor_invalid"
+    restored = source(p, **opts)
+    assert restored.media("res-a") is None
+    assert restored.store.holdings()[0]["resource_id"] == "res-a"
+    p.handle = handler
+    assert restored.sync()["count"] == 3
+    assert restored.summary()["gap"]
+
+
+def test_retry_after_restart_and_isolate_station_with_same_bytes(tmp_path):
+    a, b = FakeProducer(), FakeProducer(instance_id="site-b")
+    for producer in (a, b):
+        producer.upsert("one")
+        producer.make_available("res-one", b"shared")
+        producer.upsert("one")
+    opts = dict(storage_dir=tmp_path, grant_id="grant")
+    first, second = source(a, **opts), source(b, **opts)
+    for s in (first, second):
+        s.configure("manual", 30, "original", {})
+    handler = a.handle
+
+    def interrupt(request):
+        if "/resources/" in request.url.path:
+            raise httpx.ReadError("offline")
+        return handler(request)
+
+    a.handle = interrupt
+    assert first.sync()["pending"] == 1
+    assert second.sync()["pending"] == 0
+    a.handle = handler
+    restored = source(a, **opts)
+    assert restored.summary()["pending"] == 1
+    assert restored.sync()["pending"] == 0
+    assert restored.media("res-one") == b"shared"
+    a.status_override["res-one"] = 403
+    assert restored.hold(["res-one"]) == {"res-one": "forbidden"}
+    assert source(a, **opts).media("res-one") is None
+    assert source(b, **opts).media("res-one") == b"shared"
+
+
+def test_partial_grant_restart_and_reauthorization(tmp_path):
+    p = FakeProducer()
+    for key in ("a", "b"):
+        p.upsert(key, task="task-" + key)
+        p.make_available("res-" + key, key.encode())
+        p.upsert(key, task="task-" + key)
+
+    def new_source():
+        return Source("site-a", "trainer-main", {"task-a": {"p"}, "task-b": {"p"}},
+                      lambda: VlpClient("https://site.example", transport=p.transport()),
+                      storage_dir=tmp_path, grant_id="g")
+
+    initial = new_source()
+    initial.configure("manual", 300, "metadata", {"task-b": "original"})
+    assert initial.sync()["count"] == 2
+    assert initial.media("res-a") is None and initial.media("res-b") == b"b"
+    del p.tasks["task-b"]
+    p.upsert("late")
+    p.upsert("next")
+    p.trim_to(1)
+    assert initial.sync()["excluded_tasks"] == ["task-b"]
+    restored = new_source()
+    assert restored.media("res-b") is None
+    assert restored.summary()["last_sync"] == initial.summary()["last_sync"]
+    assert all(row["observation"]["task_id"] == "task-a" for row in restored.observations("p"))
+    p.tasks["task-b"] = "restored"
+    assert restored.sync()["excluded_tasks"] == []
+    assert restored.media("res-b") == b"b"

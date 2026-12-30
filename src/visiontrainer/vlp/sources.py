@@ -8,11 +8,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from threading import Event, Lock, Thread
 
-from .storage import SourceStore
-
 from .client import VlpClient, VlpProtocolError, VlpTransportError
 from .discovery import negotiate, validate_discovery
 from .errors import VlpError
+from .storage import SourceStore
 from .sync import SyncError, SyncState
 
 
@@ -37,6 +36,7 @@ class Source:
         self._state = None
         self._status = "pending"
         self._updated = None
+        self._gap = False
         self._stop, self._wake = Event(), Event()
         self._thread = None
         self._settings = {"mode": "manual", "interval": 300, "detail": "thumbnail", "overrides": {}}
@@ -49,6 +49,7 @@ class Source:
             self._settings = saved.get("settings", self._settings)
             self._state = saved.get("snapshot")
             self._updated = saved.get("updated")
+            self._gap = saved.get("gap", False)
             if self._state:
                 self._status = "local"
                 self._state._check_cursor_binding(self._state.cursor_for())
@@ -57,7 +58,7 @@ class Source:
 
     def _save(self):
         if self.store:
-            self.store.save(self._state, self._updated, self._settings)
+            self.store.save(self._state, self._updated, self._settings, self._gap)
 
     def configure(self, mode, interval, detail, overrides):
         levels = {"metadata", "thumbnail", "original"}
@@ -98,6 +99,11 @@ class Source:
 
     def _isolate(self, reason: str) -> None:
         self._status = reason
+        self._gap |= reason == "cursor_invalid"
+        if self._settings["mode"] == "periodic" and reason in {
+            "unauthorized", "forbidden", "grant_expired", "identity_changed", "version_mismatch"
+        }:
+            self._settings = {**self._settings, "mode": "manual"}
         self._state = None
         self._save()
 
@@ -116,7 +122,7 @@ class Source:
                 "settings": deepcopy(self._settings), "persistent": bool(self.store),
                 "tasks": sorted(self._bindings), "pending": len(self._state.pending_downloads) if self._state else 0,
                 "count": len(self._state.index) if self._state else 0,
-                "gap": bool(self._state and self._state.last_gap),
+                "gap": self._gap or bool(self._state and self._state.last_gap),
                 "excluded_tasks": sorted(self._state.narrowed_out) if self._state else []}
 
     def observations(self, visual_task_id: str) -> list[dict]:
@@ -169,7 +175,13 @@ class Source:
                     ):
                         state.rebuild_baseline(client, recoverable_from=state.checkpoint,
                                                old_position=state.checkpoint)
-                    state.catch_up(client)
+                    if state.cursor is None:
+                        visible = state.visible_tasks(client)
+                        state.build_baseline(client, task_ids=visible)
+                        state.task_ids = set(self._bindings)
+                        state.narrowed_out = state.task_ids - visible
+                    else:
+                        state.catch_up(client, on_invalid=lambda: self._isolate("cursor_invalid"))
                     if self._expired():
                         self._isolate("grant_expired")
                     else:
@@ -179,7 +191,8 @@ class Source:
                         if self.store:
                             self._cache(client)
             except VlpTransportError:
-                self._status = "offline"
+                if self._status != "cursor_invalid":
+                    self._status = "offline"
             except (VlpError, SyncError) as exc:
                 self._isolate(exc.code)
             except (VlpProtocolError, ValueError, OSError, TypeError, KeyError, AttributeError):

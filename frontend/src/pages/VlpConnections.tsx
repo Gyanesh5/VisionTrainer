@@ -5,7 +5,7 @@ import { vlpApi, type SourceInfo, type SyncSettings } from "../api/client";
 const labels: Record<string, string> = {
   pending: "等待就绪", local: "本地索引", synced: "已同步", offline: "离线", syncing: "同步中",
   identity_changed: "工位身份已变化", version_mismatch: "版本不一致", grant_expired: "授权到期",
-  forbidden: "无权读取", unauthorized: "未认证", invalid_response: "响应无效", held: "已持有",
+  cursor_invalid: "进度失效，等待重建", forbidden: "无权读取", unauthorized: "未认证", invalid_response: "响应无效", held: "已持有",
   available: "可用", expired: "已过期", write_failed: "写入失败", integrity_error: "完整性校验失败",
   full: "原图", crop: "原生裁剪", thumbnail: "缩略图", unavailable: "暂不可用",
 };
@@ -37,7 +37,7 @@ function Connection({ source: s }: { source: SourceInfo }) {
     <h3>{id} · {labels[s.status] ?? s.status}</h3>
     <p className="form-hint">{s.count} 条观测 · {s.pending} 项待取 · {s.last_sync
       ? "上次同步 " + new Date(s.last_sync).toLocaleString() : "尚未同步"} · {s.persistent ? "本地存储" : "仅内存"}</p>
-    {s.gap && <p className="error-note">同步进度失效，已重建目录，部分历史可能缺失。</p>}
+    {s.gap && <p className="error-note">同步进度曾失效，部分历史可能缺失。</p>}
     {!!s.excluded_tasks.length && <p>授权范围已缩小，已隔离 {s.excluded_tasks.join("、")}</p>}
     <div className="form-pair">
       <div className="form-row"><label htmlFor={id+"-mode"}>同步方式</label>

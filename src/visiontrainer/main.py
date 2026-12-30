@@ -67,7 +67,7 @@ def create_app(cfg: dict | None = None, serve_frontend: bool = True, *,
     """构建应用（可注入配置；测试传 stub 训练环境，serve_frontend=False 跳过 SPA 挂载）。
 
     ``vlp_authenticator`` / ``vlp_policy``：VLP 服务面（``/v1``，ADR 0021）的认证器与分发范围策略。
-    凭据形式与反向分发身份属 VLP spec §4.3 未决项，缺省 fail-closed（未配置即数据读取 401）。
+    等待 VLP 共享会话契约及测试向量，缺省 fail-closed（未配置即数据读取 401）。
     """
     cfg = cfg or load_config()
     sources = {}
