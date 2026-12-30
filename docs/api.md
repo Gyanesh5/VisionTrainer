@@ -231,7 +231,7 @@ ADR 0015 Decision 2 后果：部署/发布记录挂 Run 权重是产线账目，
 
 ### VLP 训练端（ADR 0021，2026-12-30；契约=vrtoolkit vlp/ @ f104c1fa，评审草案未冻结）
 
-两组接口**面分离**：对推理端的 VLP 服务面挂 `/v1`（独立子应用，只有发现 + 分发四个 GET，无写入口，独立错误体），本机管理面挂 `/api/v1/vlp`（沿用本文件错误信封）。偏差与待裁决见 [docs/vlp-deviations.md](./vlp-deviations.md)。
+两组接口**面分离**：对推理端的 VLP 服务面挂 `/v1`（独立子应用，只有发现 + 分发四个 GET，无写入口，独立错误体），本机管理面挂 `/api/v1/vlp`（沿用本文件错误信封）。偏差与接入状态见 [docs/vlp-deviations.md](./vlp-deviations.md)。
 
 **服务面 `/v1`（契约 discovery.yaml / distribution.yaml；错误体 `{code, message, request_id, retryable?, details?}` 按 error.schema.json，每条带 `X-Request-Id`）**
 
@@ -242,7 +242,7 @@ ADR 0015 Decision 2 后果：部署/发布记录挂 Run 权重是产线账目，
 | GET | `/v1/releases/{release_id}` | 发布详情（五级身份、revision、artifacts 摘要、`evaluation` / `training_source` 缺失以 null 明示、`lineage` 三值、`target` 准入、`withdrawal` 撤回事实）；草稿 404（不泄露存在性）；已撤回 / 已归档 200 但产物无 url |
 | GET | `/v1/releases/{release_id}/artifacts/{artifact_id}` | 下载不可变字节：`manifest.yaml`（application/yaml）或 `model.onnx`（octet-stream）；仅 published / deprecated，已撤回 / 已归档 / 包已清理 410 `expired`；未知产物 404 |
 
-认证与范围（VLP §4.3 两项未决）：未认证 401 `unauthorized`（缺省 fail-closed，仓内无具体凭据实现）；已认证但分发策略缺失 / 不可用 / 未明确允许 403 `forbidden`（缺省 `DenyByDefault`）。裁决后经 `create_app(vlp_authenticator=…, vlp_policy=…)` 注入，端点形状不变。
+认证与范围（用户选择已定，等待共享会话契约及测试向量）：未认证 401 `unauthorized`（缺省 fail-closed，仓内无具体凭据实现）；已认证但分发策略缺失 / 不可用 / 未明确允许 403 `forbidden`（缺省 `DenyByDefault`）。接入时经 `create_app(vlp_authenticator=…, vlp_policy=…)` 注入，端点形状不变。
 
 **管理面 `/api/v1/vlp`（人工在环：草稿 → 发布 → 弃用 / 撤回 → 归档）**
 
@@ -258,17 +258,25 @@ ADR 0015 Decision 2 后果：部署/发布记录挂 Run 权重是产线账目，
 
 配置（`config.toml`，只手改、重启生效，不进 EDITABLE）：`[vlp] instance_id`（独立于地址与显示名的实例标识，整机克隆投用前必须显式配置新值）、`[vlp] public_base_url`（产物 url 前缀，仅 HTTPS）。持久层 `vlp_releases` / `vlp_release_events`（迁移 b0008_vlp_releases）；旧清理入口 `DELETE /api/v1/release-library/{name}` 拒绝 `vlp` 目录（400），`/api/v1/release-library` 不列该目录。
 
-**本机来源管理**（仅内存，训练端进程退出即清空）
+**本机来源管理**（系统页 → VLP 来源管理）
 
-宿主通过 `create_app(vlp_sources=[Source(instance_id, caller, bindings, connect, expires_at=...)])` 显式登记。类型见 `visiontrainer.vlp.sources`。每个工位独立实例标识，`bindings` 为推理任务 ID 到视觉任务 ID 集合的映射，`connect` 每次构造独立的 HTTPS VlpClient，认证由宿主注入。可指定带时区的授权到期时间。默认空集合，HTTP 不接受地址或凭据。
+宿主通过 `create_app(vlp_sources=[Source(instance_id, caller, bindings, connect, expires_at=...)])` 显式登记。类型见 `visiontrainer.vlp.sources`。每个工位独立实例标识，`bindings` 为推理任务 ID 到视觉任务 ID 集合的映射，`connect` 每次构造独立的 HTTPS VlpClient，认证由宿主注入。可指定带时区的授权到期时间。需要跨进程恢复时一并传入 `storage_dir: Path` 和 `grant_id: str`（宿主提供的稳定授权范围标识，禁止使用口令、会话令牌）。不传目录时只保留内存索引，不能持有资源。默认空集合，HTTP 不接受地址或凭据。
 
 | 方法 | 路径 | 结果 |
 | --- | --- | --- |
 | GET | `/api/v1/vlp/sources` | `{sources:[摘要]}`，无网络读取 |
 | POST | `/api/v1/vlp/sources/sync?instance_id=…` | 手动核验身份与版本后建基线或追平，返回摘要。未登记 404。来源失败以 200 的 status 表示 |
+| PUT | `/api/v1/vlp/sources/settings?instance_id=…` | JSON `{mode, interval, detail, overrides}`，成功返回摘要，非法参数 400 |
+| GET | `/api/v1/vlp/sources/resources?instance_id=…` | `{items:[{resource_id, task_id, observation_id, kind, status, cached, held}]}`，仅当前可见范围 |
+| GET | `/api/v1/vlp/sources/media?instance_id=…&resource_id=…` | 可读缓存字节，缺失、失权或完整性失败 404 |
+| POST | `/api/v1/vlp/sources/hold?instance_id=…` | JSON 资源标识数组，返回 `{results:{资源标识:结果}}`。仅 held 表示完成；其余如 pending、expired、preview_only、version_mismatch、offline、integrity_error 分项显示 |
+| GET | `/api/v1/vlp/sources/held?instance_id=…` | `{items:[{resource_id, sha256, observation_id}]}`，包含已独立保存的历史版本 |
+| GET | `/api/v1/vlp/sources/held/media?instance_id=…&resource_id=…&sha256=…` | 按摘要取本地副本，不访问远端，缺失或完整性失败 404 |
 | GET | `/api/v1/vlp/observations?visual_task_id=…` | `{items:[{instance_id, observation}]}`，只返回已绑定的本地索引，暂略同步中或已隔离的来源 |
 
-摘要含 `instance_id, status, last_sync, count, gap, excluded_tasks`。同步中仅含实例标识和 `status=syncing`。初始 pending，成功 synced，断网 offline 保留索引。identity_changed、version_mismatch、grant_expired、invalid_response 或协议拒绝码隔离索引。last_sync 为最近成功 UTC 时间，gap 提示重建缺口，excluded_tasks 为撤权后排除的任务。
+同步方式 mode 可选 off、manual（默认）、periodic，interval 为 1 至 86400 秒，默认 300。periodic 启用后立即同步，此后从上一轮完成时计时。detail 取 metadata、thumbnail（默认）或 original，分别获取元数据、附带缩略图或附带原图和原生裁剪。overrides 按已登记推理任务 ID 覆盖 detail，默认空对象。关闭后停止远端同步和新持有，保留授权内本地读取。
+
+摘要含 `instance_id, status, last_sync, count, gap, excluded_tasks, settings, persistent, tasks, pending`，pending 是待取数量。同步中仅含实例标识和 `status=syncing`。初始 pending，恢复本地快照 local，成功 synced，断网 offline 保留索引。identity_changed、version_mismatch、grant_expired、invalid_response 或协议拒绝码隔离索引。last_sync 为最近成功 UTC 时间，gap 提示重建缺口，excluded_tasks 为撤权后排除的任务。
 
 ## WebSocket
 
