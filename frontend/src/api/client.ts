@@ -1450,3 +1450,33 @@ export function eventsWsUrl(): string {
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
   return `${proto}//${window.location.host}/ws/events`;
 }
+
+export type SyncSettings = {
+  mode: string; interval: number; detail: string; overrides: Record<string, string>;
+};
+export type SourceInfo = {
+  instance_id: string; status: string; settings?: SyncSettings; persistent: boolean;
+  tasks: string[]; count: number; pending: number; gap: boolean; excluded_tasks: string[]; last_sync: string | null;
+};
+type Resource = {
+  task_id: string; resource_id: string; observation_id: string; kind: string;
+  status: string; cached: boolean; held: boolean;
+};
+type Held = { resource_id: string; sha256: string; observation_id: string };
+const sourceUrl = (id: string, path: string, params = {}) =>
+  `/api/v1/vlp/sources/${path}?${new URLSearchParams({ instance_id: id, ...params })}`;
+const jsonBody = (method: string, body: unknown) => ({
+  method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+});
+export const vlpApi = {
+  list: () => request<{ sources: SourceInfo[] }>("/api/v1/vlp/sources"),
+  sync: (id: string) => request<SourceInfo>(sourceUrl(id, "sync"), { method: "POST" }),
+  save: (id: string, settings: SyncSettings) =>
+    request<SourceInfo>(sourceUrl(id, "settings"), jsonBody("PUT", settings)),
+  resources: (id: string) => request<{ items: Resource[] }>(sourceUrl(id, "resources")),
+  media: (id: string, resource_id: string) => sourceUrl(id, "media", { resource_id }),
+  hold: (id: string, ids: string[]) =>
+    request<{ results: Record<string, string> }>(sourceUrl(id, "hold"), jsonBody("POST", ids)),
+  held: (id: string) => request<{ items: Held[] }>(sourceUrl(id, "held")),
+  download: (id: string, item: Held) => sourceUrl(id, "held/media", { resource_id: item.resource_id, sha256: item.sha256 }),
+};

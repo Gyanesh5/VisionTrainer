@@ -1,3 +1,4 @@
+import { VlpConnections } from "./VlpConnections";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -159,6 +160,7 @@ export function SystemPage() {
         )}
       </div>
 
+      <VlpConnections />
       <ProducerCard />
 
       <div className="card">

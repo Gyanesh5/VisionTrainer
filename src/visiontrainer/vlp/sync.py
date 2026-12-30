@@ -24,7 +24,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any, Callable, Protocol
 
 from .errors import VlpError
 
@@ -270,7 +270,8 @@ class SyncState:
                 raise SyncError("bad_request", "基线分页位置未前进")
             seen.add(position)
 
-    def catch_up(self, reader: Reader, *, page_size: int | None = None, persist: bool = True) -> bool:
+    def catch_up(self, reader: Reader, *, page_size: int | None = None, persist: bool = True,
+                 on_invalid: Callable[[], None] | None = None) -> bool:
         """从检查点追到最新。返回是否出现缺口（出现即已重建）。
 
         游标失效 → 重建基线并返回 True（调用方据此向使用者提示缺口）；范围不匹配 → CursorMismatch。
@@ -285,6 +286,8 @@ class SyncState:
             return self._drain(reader, page_size=page_size, persist=persist)
         except VlpError as exc:
             if exc.code == "cursor_invalid" and exc.recoverable_from:
+                if on_invalid:
+                    on_invalid()  # 在重建发出任何请求之前隔离旧授权快照
                 old_position = (self.cursor or {}).get("position")
                 self.rebuild_baseline(reader, recoverable_from=exc.recoverable_from, old_position=old_position,
                                       page_size=page_size, persist=persist)

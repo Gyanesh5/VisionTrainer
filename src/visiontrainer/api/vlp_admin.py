@@ -164,9 +164,7 @@ def list_sources(request: Request):
 
 @router.post("/sources/sync")
 def sync_source(request: Request, instance_id: str):
-    source = request.app.state.vlp_sources.get(instance_id)
-    if source is None:
-        raise HTTPException(404, detail={"error": {"code": "not_found", "message": "未登记来源", "detail": {}}})
+    source = _source(request, instance_id)
     return source.sync()
 
 
@@ -174,3 +172,64 @@ def sync_source(request: Request, instance_id: str):
 def local_observations(request: Request, visual_task_id: str):
     return {"items": [item for source in request.app.state.vlp_sources.values()
                       for item in source.observations(visual_task_id)]}
+
+
+class SyncSettings(BaseModel):
+    mode: str
+    interval: int
+    detail: str
+    overrides: dict[str, str] = {}
+
+
+def _source(request, instance_id):
+    source = request.app.state.vlp_sources.get(instance_id)
+    if source is None:
+        raise HTTPException(404, detail={"error": {"code": "not_found", "message": "未登记来源", "detail": {}}})
+    return source
+
+
+@router.put("/sources/settings")
+def configure_source(request: Request, instance_id: str, body: SyncSettings):
+    try:
+        return _source(request, instance_id).configure(**body.model_dump())
+    except ValueError as exc:
+        raise HTTPException(400, detail={"error": {"code": "bad_request", "message": str(exc), "detail": {}}})
+
+
+@router.get("/sources/resources")
+def local_resources(request: Request, instance_id: str):
+    return {"items": _source(request, instance_id).inventory()}
+
+
+@router.post("/sources/hold")
+def hold_resources(request: Request, instance_id: str, ids: list[str]):
+    return {"results": _source(request, instance_id).hold(ids)}
+
+
+@router.get("/sources/media")
+def local_media(request: Request, instance_id: str, resource_id: str):
+    from fastapi import Response
+
+    data = _source(request, instance_id).media(resource_id)
+    if data is None:
+        raise HTTPException(404, detail={"error": {"code": "not_found", "message": "无可读缓存", "detail": {}}})
+    return Response(data, media_type="application/octet-stream",
+                    headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+
+@router.get("/sources/held")
+def held_resources(request: Request, instance_id: str):
+    store = _source(request, instance_id).store
+    return {"items": store.holdings() if store else []}
+
+
+@router.get("/sources/held/media")
+def held_media(request: Request, instance_id: str, resource_id: str, sha256: str):
+    from fastapi import Response
+
+    store = _source(request, instance_id).store
+    data = store.read(resource_id, sha256, held=True) if store else None
+    if data is None:
+        raise HTTPException(404, detail={"error": {"code": "not_found", "message": "无可读副本", "detail": {}}})
+    return Response(data, media_type="application/octet-stream",
+                    headers={"Content-Disposition": "attachment", "X-Content-Type-Options": "nosniff"})

@@ -4,14 +4,14 @@
 
 ## 角色与范围
 
-训练端在 VLP 中的两条路径（spec §1.4）：**服务面**（推理端 → 训练端：发现 + 分发，`/v1`）与**消费端**（训练端 → 推理端：发现协商 + 目录 / 资源 / 同步，`visiontrainer.vlp.client` / `sync`）。本批（VLP 批次 1）交付服务面全量与消费端的协议层；第二批已支持宿主显式登记、手动同步及内存索引；本地索引落库、资产持有与连接页属 `connect-vlp-sources` 2.x（依赖资产域），另批。
+训练端在 VLP 中的两条路径（spec §1.4）：**服务面**（推理端 → 训练端：发现 + 分发，`/v1`）与**消费端**（训练端 → 推理端：发现协商 + 目录 / 资源 / 同步，`visiontrainer.vlp.client` / `sync`）。本批（VLP 批次 1）交付服务面全量与消费端的协议层；第二批已支持宿主显式登记、手动同步及内存索引；第三批支持来源独立 SQLite、周期同步、资源持有与系统页管理。
 
-## 待用户裁决（spec §4.3，本仓缺省关闭）
+## 用户已裁决，待共享契约与测试向量（spec §4.3，本仓缺省关闭）
 
-| 项 | 契约状态 | 本仓现状 | 裁决后要做的 |
+| 项 | 契约状态 | 本仓现状 | 契约就绪后要做的 |
 | :--- | :--- | :--- | :--- |
-| 通道层凭据形式 | 未决（候选：预共享令牌 / 密码换会话令牌 / 双向 TLS / HMAC 签名） | `vlp.auth.FailClosed` 缺省：未配置认证器时三个分发端点一律 401；发现可匿名响应。仓内无任何具体凭据实现；测试夹具 `X-Test-Caller` 头认证器仅走通已认证路径 | 实现 `vlp.auth.Authenticator` 并经 `create_app(vlp_authenticator=...)` 注入；消费端 `VlpClient(auth=...)` 同步；凭据不入日志、不进发布包 |
-| 反向分发身份（推理端读训练端清单的身份与范围） | 未决（候选：首版不分范围 / 按工位过滤） | `vlp.distribution.DenyByDefault` 缺省：仅已认证不足以开放分发，策略缺失 / 不可用 / 未明确允许一律 403 | 实现 `DistributionPolicy.allows(caller, release)` 并注入；工位实例标识的登记位置随之确定 |
+| 通道层凭据形式 | 工位密码换短期会话令牌 | `vlp.auth.FailClosed` 缺省：未配置认证器时三个分发端点一律 401；发现可匿名响应。仓内无任何具体凭据实现；测试夹具 `X-Test-Caller` 头认证器仅走通已认证路径 | 实现 `vlp.auth.Authenticator` 并经 `create_app(vlp_authenticator=...)` 注入；消费端 `VlpClient(auth=...)` 同步；凭据不入日志、不进发布包 |
+| 反向分发身份（推理端读训练端清单的身份与范围） | 已认证工位可读全部已发布清单和详情，设备上线时校验目标工位 | `vlp.distribution.DenyByDefault` 缺省：仅已认证不足以开放分发，策略缺失 / 不可用 / 未明确允许一律 403 | 实现 `DistributionPolicy.allows(caller, release)` 并注入；工位实例标识的登记位置随之确定 |
 
 ## 契约缺口（登记供 vrtoolkit 修订；本仓按「最不越权」处置）
 
@@ -37,7 +37,7 @@
 | 5 | 训练平台 | 发布产物 `url` 只在配置 `vlp.public_base_url`（仅 HTTPS）时带出；未配置时产物不带 url | 消费方仍可按 `artifact_id` 经端点下载（契约 url 为可选字段） |
 | 6 | 训练平台 | 模型族 / 模型 / 版本身份由工程师**显式声明**（`POST /api/v1/vlp/releases`），不从文件名或部署目录推断（spec §2.2「族归属由显式声明确定」） | 血缘「只提供建议」的 UI 随发布页另批 |
 | 7 | 训练平台 | `runtime.shapes` 只在导出图出现符号维时声明；本导出链 `dynamic=False`，通常无动态维 | 动态导出须显式声明合法范围，否则推理端拒绝（契约 runtime.shapes 说明） |
-| 8 | 训练平台 | 消费端 `SyncState` 为纯内存状态（持久化钩子空实现）；持久登记、检查点落库、跨进程离线浏览随 `connect-vlp-sources` 2.2 / 2.4 另批 | 接入资产域时落 `vlp_sources` / 索引 / 检查点表 |
+| 8 | 训练平台 | 宿主提供 storage_dir 和 grant_id 时启用独立 SQLite；未配置时保持内存模式。每次追平按来源整体保存索引，未做大目录分片 | 状态恢复、重试与独立持有见 tests/test_vlp_sources.py。宿主变更授权范围须换 grant_id，旧分区不自动迁移或删除 |
 
 ## 交叉验证证据（spec §11.2 条件 4，训练端半边）
 
@@ -62,16 +62,16 @@
 
 ## 后续适配项
 
-1. 凭据形式与反向分发身份裁决后：实现 Authenticator / DistributionPolicy 并注入；补生产身份下的同址换站和反向分发联调。
-2. `connect-vlp-sources` 2.x：持久登记、本地索引落库、按来源 / 授权 / 查询范围独立保存进度、失权隔离、手选与批量持有（依赖资产域）。
+1. 共享会话契约和测试向量明确后：实现 Authenticator / DistributionPolicy 并注入；补生产身份下的同址换站和反向分发联调。
+2. `connect-vlp-sources` 2.x：临时在线浏览、跨站统一图库、冻结成员回归、持有资源进入正式资产域。
 3. `evaluate-and-publish-models` 2.2 余项：多权重发布（fp16 / int8）与推理端按本机能力选择；2.5 余项：归档后按引用核对清理。
-4. 发布页与来源页 UI（React SPA）：发布状态迁移、目标准入编辑、缺口提示；`frontend/src/api/` 适配层加 `vlpApi`。
+4. 发布页 UI（React SPA）：发布状态迁移、目标准入编辑。
 5. 旧链路退役（3.1）：VisionMonitor VLP 面就绪并交叉验证通过后，停用 producer_pull / producer_writeback / 签名 URL 拉包及其设置与自检项，更新迁移说明。
 6. 两条迁移链汇合：加前向合并迁移，不改写已应用 revision；从 b0007 / b0008_projects / b0008_vlp_releases 三个起点验证 upgrade。
 
 ## 双方端到端验证条件
 
-- 契约：同一提交（当前 f104c1fa；若上游换版则整版换 pin 并复跑上表）；§4.3 两项裁决关闭。
+- 契约：同一提交（当前 f104c1fa；若上游换版则整版换 pin 并复跑上表）；§4.3 会话契约与向量就绪。
 - 推理端：VisionMonitor 实现 `/v1/discovery`（producer）、目录 / 资源 / 同步（含基线快照、保留期与 `cursor_invalid` + `recoverable_from`）与分发消费（发现训练端、拉清单 / 详情、下载并 `check_package`、首次切入前复核 `target`）。
 - 训练端：本仓 `/v1` 面配接认证器与策略、`vlp.instance_id` 与 `public_base_url`（HTTPS）；消费端对接两套隔离工位。
 - 用例：重复浏览不触发下载；断线补同步且索引唯一；独立保存后远端清理不删本地副本；发布下载与摘要核对；不兼容（无共同版本、类别错序、身份变化）拒绝；撤回后旧入口 410。
